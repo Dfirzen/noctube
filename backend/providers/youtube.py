@@ -15,6 +15,7 @@ from .base import (BaseProvider, VideoInfo, DownloadOptions, AuthOptions, Provid
                    GeoRestrictedError, LiveStreamError, NetworkError,
                    BotDetectionError, CookiesBrowserError)
 from ..utils.ffmpeg_helper import get_ffmpeg_dir, get_ffmpeg_path
+from ..utils.hardware import VAAPI_DEVICE, hardware_candidates
 
 YOUTUBE_REGEX = re.compile(r'^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?.*v=|shorts/|embed/|v/|live/)|youtu\.be/)([\w-]{11})(?:[?&#/]|$)', re.I)
 VALID_BROWSERS = {'chrome', 'edge', 'firefox', 'brave', 'opera', 'vivaldi', 'safari', 'chromium'}
@@ -79,18 +80,8 @@ def select_hardware_encoder(codec, ffmpeg_path):
     """Cross detected hardware with encoders compiled into this FFmpeg build."""
     if codec not in {'h264', 'h265'}:
         return None, None
-    suffix = 'h264' if codec == 'h264' else 'hevc'
-    # AMF needs AMD's proprietary runtime (libamfrt), absent on
-    # open-driver Linux (Mesa/Bazzite), where VAAPI is the AMD path.
-    # Only offer AMF on Windows so capabilities stay honest and
-    # conversions do not waste a doomed hardware attempt.
-    candidates = [
-        ('nvidia', f'{suffix}_nvenc', 'nvenc'),
-        ('amd', f'{suffix}_amf', 'amf'),
-        ('intel', f'{suffix}_qsv', 'qsv'),
-    ]
-    if os.name != 'nt':
-        candidates = [c for c in candidates if c[2] != 'amf']
+    candidates = hardware_candidates(
+        codec, os.name, Path(VAAPI_DEVICE).exists())
     vendors = detected_gpu_vendors()
     encoders = available_ffmpeg_encoders(ffmpeg_path)
     for vendor, encoder, strategy in candidates:
@@ -110,7 +101,7 @@ def hardware_capabilities(ffmpeg_path=None):
         if strategy and strategy not in strategies:
             strategies.append(strategy)
     preferred = strategies[0] if strategies else 'cpu'
-    labels = {'nvenc': 'NVIDIA NVENC', 'amf': 'AMD AMF', 'qsv': 'Intel QSV', 'cpu': 'CPU'}
+    labels = {'nvenc': 'NVIDIA NVENC', 'amf': 'AMD AMF', 'qsv': 'Intel QSV', 'vaapi': 'VAAPI', 'cpu': 'CPU'}
     return {
         'strategy': preferred,
         'label': labels[preferred],
@@ -158,7 +149,7 @@ class OutputVideoPP(FFmpegPostProcessor):
 
     def _report_strategy(self, strategy, fallback=False):
         labels = {'copy': 'Cópia direta', 'nvenc': 'NVIDIA NVENC', 'amf': 'AMD AMF',
-                  'qsv': 'Intel QSV', 'cpu': 'CPU'}
+                  'qsv': 'Intel QSV', 'vaapi': 'VAAPI', 'cpu': 'CPU'}
         label = labels[strategy]
         if not self.progress_hook:
             return
@@ -167,7 +158,7 @@ class OutputVideoPP(FFmpegPostProcessor):
             'status': 'processing', 'phase': 'conversion', 'percent': 0,
             'conversion_percent': 0, 'message': message,
             'conversion_strategy': strategy, 'conversion_label': label,
-            'hardware_accelerated': strategy in {'nvenc', 'amf', 'qsv'},
+            'hardware_accelerated': strategy in {'nvenc', 'amf', 'qsv', 'vaapi'},
             'fallback': fallback,
         })
 
@@ -178,7 +169,7 @@ class OutputVideoPP(FFmpegPostProcessor):
         elapsed = max(time.monotonic() - started_at, 0.001)
         eta = max((elapsed / percent) * (100 - percent), 0) if percent > 0 else 0
         label = {'copy': 'Cópia direta', 'nvenc': 'NVIDIA NVENC', 'amf': 'AMD AMF',
-                 'qsv': 'Intel QSV', 'cpu': 'CPU'}[self._active_strategy]
+                 'qsv': 'Intel QSV', 'vaapi': 'VAAPI', 'cpu': 'CPU'}[self._active_strategy]
         message = 'Finalizando sem recodificar o vídeo...' if self._active_strategy == 'copy' else f'Convertendo vídeo com {label}...'
         self.progress_hook({
             'status': 'processing', 'phase': 'conversion', 'percent': round(percent, 1),
@@ -186,15 +177,18 @@ class OutputVideoPP(FFmpegPostProcessor):
             'conversion_duration': duration, 'conversion_speed': speed or '',
             'eta_seconds': round(eta), 'message': message,
             'conversion_strategy': self._active_strategy, 'conversion_label': label,
-            'hardware_accelerated': self._active_strategy in {'nvenc', 'amf', 'qsv'},
+            'hardware_accelerated': self._active_strategy in {'nvenc', 'amf', 'qsv', 'vaapi'},
             'fallback': self._active_fallback,
         })
 
     def run_ffmpeg(self, path, out_path, opts, **kwargs):
         """Run FFmpeg with machine-readable progress for the conversion phase."""
         self.check_version()
+        device_args = (['-vaapi_device', VAAPI_DEVICE]
+                       if any('vaapi' in str(opt) for opt in opts) else [])
         cmd = [self.executable, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
-               '-progress', 'pipe:1', '-i', path, *opts, '-movflags', '+faststart', out_path]
+               '-progress', 'pipe:1', *device_args, '-i', path, *opts,
+               '-movflags', '+faststart', out_path]
         self.write_debug(f'[Noctube] ffmpeg progress command: {cmd!r}')
         process = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
@@ -315,6 +309,8 @@ class OutputVideoPP(FFmpegPostProcessor):
         quality = '18' if codec == 'h264' else '22'
         if strategy == 'nvenc':
             return ['-c:v', encoder, '-preset', 'p5', '-cq', quality, '-b:v', '0', '-pix_fmt', 'yuv420p']
+        if strategy == 'vaapi':
+            return ['-c:v', encoder, '-qp', quality]
         if strategy == 'amf':
             return ['-c:v', encoder, '-quality', 'quality', '-rc', 'cqp', '-qp_i', quality, '-qp_p', quality,
                     '-pix_fmt', 'yuv420p']
@@ -340,7 +336,10 @@ class OutputVideoPP(FFmpegPostProcessor):
                 strategy = 'cpu'
             # Filters and frame-rate changes require decoded frames and therefore only
             # belong on actual transcodes, never on a stream-copy path.
-            args += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
+            filters = ['pad=ceil(iw/2)*2:ceil(ih/2)*2']
+            if strategy == 'vaapi':
+                filters += ['format=nv12', 'hwupload']
+            args += ['-vf', ','.join(filters)]
             requested_fps = self._requested_fps()
             if self.options.video_profile == 'compatibility':
                 if stream.get('fps') is not None and stream['fps'] > 30.01:
