@@ -1,0 +1,98 @@
+{
+  "name": "ytdownloader",
+  "version": "2.1.0",
+  "description": "Minimalist Desktop YouTube Video & Audio Downloader",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev:react": "vite",
+    "dev:electron": "wait-on tcp:5173 && electron .",
+    "dev": "concurrently -k \"npm run dev:react\" \"npm run dev:electron\"",
+    "build:react": "vite build",
+    "build": "npm run build:react",
+    "prepare:nsis": "node scripts/prepare-nsis.cjs",
+    "dist": "npm run build:react && npm run prepare:nsis && electron-builder --win nsis",
+    "dist:installer": "npm run dist",
+    "dist:portable": "npm run build:react && electron-builder --win portable"
+  },
+  "keywords": [
+    "youtube",
+    "downloader",
+    "electron",
+    "react",
+    "yt-dlp",
+    "ffmpeg"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.16.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.15.3",
+    "vite": "^6.2.0",
+    "wait-on": "^8.0.2"
+  },
+  "build": {
+    "appId": "com.ytdownloader.app",
+    "productName": "YT Downloader",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build-assets/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/dist/backend_runtime",
+        "to": "backend_runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build-assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "YT Downloader",
+      "installerIcon": "build-assets/icon.ico",
+      "uninstallerIcon": "build-assets/icon.ico",
+      "uninstallDisplayName": "${productName} ${version}"
+    },
+    "portable": {
+      "artifactName": "${productName} ${version}.${ext}"
+    }
+  }
+}

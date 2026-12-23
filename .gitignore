@@ -1,45 +1,58 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-env/
-
-# Segredos e sessão — nunca commitar
-.env
-.env.*
-!.env.example
-cookies.txt
-*cookies*.txt
-*.cookies
-.smoke-profile/
-
-# Node / Electron / build
+# Node & Frontend dependencies
 node_modules/
 dist/
 dist-electron/
-release/
-*.exe
-*.msi
-*.AppImage
-*.dmg
+out/
+build/
+.vite/
+.cache/
 
-# Downloads e mídia baixada
-downloads/
-download/
-videos/
-*.mp4
-*.mkv
-*.webm
-*.mp3
-*.m4a
-*.part
-*.ytdl
+# Python & Virtual Environments
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+backend/dist/
+backend/build/
+*.spec
 
-# Ferramentas e sistema
-.vscode/
-.idea/
+# Python test caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Bundled Binaries & Local Caches
+backend/bin/ffmpeg.exe
+backend/bin/ffprobe.exe
+bin/
+
+# Local development scripts
+dev.bat
+*.bat
+!build.bat
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+
+# npm / yarn logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS & IDE files
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/
+.idea/
 *.log
+
+# Local authentication files must never be distributed
+cookies.txt
+*cookies*.txt
+*.exe
+.smoke-profile/
