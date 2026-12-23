@@ -184,7 +184,11 @@ class OutputVideoPP(FFmpegPostProcessor):
     def run_ffmpeg(self, path, out_path, opts, **kwargs):
         """Run FFmpeg with machine-readable progress for the conversion phase."""
         self.check_version()
-        device_args = (['-vaapi_device', VAAPI_DEVICE]
+        # Decode on the GPU too: with CPU decode of 4K VP9/AV1 the
+        # encoder starves (~1.4x observed); hwaccel keeps frames in
+        # VAAPI surfaces end to end. CPU fallback covers failures.
+        device_args = (['-vaapi_device', VAAPI_DEVICE, '-hwaccel', 'vaapi',
+                        '-hwaccel_output_format', 'vaapi']
                        if any('vaapi' in str(opt) for opt in opts) else [])
         cmd = [self.executable, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
                '-progress', 'pipe:1', *device_args, '-i', path, *opts,
@@ -336,9 +340,10 @@ class OutputVideoPP(FFmpegPostProcessor):
                 strategy = 'cpu'
             # Filters and frame-rate changes require decoded frames and therefore only
             # belong on actual transcodes, never on a stream-copy path.
-            filters = ['pad=ceil(iw/2)*2:ceil(ih/2)*2']
             if strategy == 'vaapi':
-                filters += ['format=nv12', 'hwupload']
+                filters = ['scale_vaapi=format=nv12']
+            else:
+                filters = ['pad=ceil(iw/2)*2:ceil(ih/2)*2']
             args += ['-vf', ','.join(filters)]
             requested_fps = self._requested_fps()
             if self.options.video_profile == 'compatibility':
