@@ -21,7 +21,7 @@ export default function Header({ version, capabilities, conversion, isConverting
           <Download size={22} color="#ffffff" strokeWidth={2.5} />
         </div>
         <div>
-          <h1 className="brand-title">YT Downloader</h1>
+          <h1 className="brand-title">Noctube</h1>
           <p className="brand-subtitle">Download de Vídeo & Conversão de Áudio</p>
         </div>
       </div>

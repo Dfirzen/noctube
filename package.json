@@ -1,7 +1,7 @@
 {
-  "name": "ytdownloader",
+  "name": "noctube",
   "version": "2.1.0",
-  "description": "Minimalist Desktop YouTube Video & Audio Downloader",
+  "description": "Noctube — downloader desktop de vídeos e áudios do YouTube (Windows e Linux)",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -13,7 +13,9 @@
     "prepare:nsis": "node scripts/prepare-nsis.cjs",
     "dist": "npm run build:react && npm run prepare:nsis && electron-builder --win nsis",
     "dist:installer": "npm run dist",
-    "dist:portable": "npm run build:react && electron-builder --win portable"
+    "dist:portable": "npm run build:react && electron-builder --win portable",
+    "dist:win": "npm run build:react && npm run prepare:nsis && electron-builder --win nsis",
+    "dist:linux": "npm run build:react && electron-builder --linux AppImage tar.gz"
   },
   "keywords": [
     "youtube",
@@ -44,7 +46,7 @@
   },
   "build": {
     "appId": "com.ytdownloader.app",
-    "productName": "YT Downloader",
+    "productName": "Noctube",
     "directories": {
       "output": "dist-electron"
     },
@@ -86,13 +88,22 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "YT Downloader",
+      "shortcutName": "Noctube",
       "installerIcon": "build-assets/icon.ico",
       "uninstallerIcon": "build-assets/icon.ico",
       "uninstallDisplayName": "${productName} ${version}"
     },
     "portable": {
       "artifactName": "${productName} ${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "AudioVideo",
+      "icon": "build-assets/icon.png",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     }
   }
 }

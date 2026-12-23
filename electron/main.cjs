@@ -23,11 +23,12 @@ function stopProcessTree(proc) {
 // Determine backend executable path
 function getBackendCommand() {
   const isPackaged = app.isPackaged;
-  
+  const isWindows = process.platform === 'win32';
+
   if (isPackaged) {
-    // Production: official signed embedded Python runtime plus local backend source.
+    // Production: bundled Python runtime plus local backend source.
     const runtimeDir = path.join(process.resourcesPath, 'backend_runtime');
-    const bundledPython = path.join(runtimeDir, 'python.exe');
+    const bundledPython = path.join(runtimeDir, isWindows ? 'python.exe' : 'python');
     const bundledMain = path.join(runtimeDir, 'backend', 'main.py');
     if (fs.existsSync(bundledPython) && fs.existsSync(bundledMain)) {
       return { command: bundledPython, argsPrefix: [bundledMain] };
@@ -35,7 +36,9 @@ function getBackendCommand() {
   }
 
   // Development: run python script from .venv
-  const venvPython = path.resolve(__dirname, '..', '.venv', 'Scripts', 'python.exe');
+  const venvPython = isWindows
+    ? path.resolve(__dirname, '..', '.venv', 'Scripts', 'python.exe')
+    : path.resolve(__dirname, '..', '.venv', 'bin', 'python');
   const mainPy = path.resolve(__dirname, '..', 'backend', 'main.py');
   
   if (fs.existsSync(venvPython)) {
@@ -43,7 +46,7 @@ function getBackendCommand() {
   }
 
   // Fallback to system python
-  return { command: 'python', argsPrefix: [mainPy] };
+  return { command: isWindows ? 'python' : 'python3', argsPrefix: [mainPy] };
 }
 
 function runBackendJsonCommand(commandName) {
@@ -81,7 +84,7 @@ function createWindow() {
     minWidth: Math.min(840, workArea.width),
     minHeight: Math.min(760, workArea.height),
     center: true,
-    title: 'YT Downloader',
+    title: 'Noctube',
     backgroundColor: '#0a0d14',
     icon: windowIcon,
     show: false,
@@ -127,7 +130,7 @@ function createWindow() {
 
 // App lifecycle
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.ytdownloader.app');
+  if (process.platform === 'win32') app.setAppUserModelId('com.ytdownloader.app');
   createWindow();
 
   app.on('activate', () => {

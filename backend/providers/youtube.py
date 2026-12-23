@@ -115,7 +115,7 @@ def hardware_capabilities(ffmpeg_path=None):
 
 
 def javascript_runtimes():
-    bundled_node = Path(sys.executable).parent / 'node.exe'
+    bundled_node = Path(sys.executable).parent / ('node.exe' if os.name == 'nt' else 'node')
     result = {}
     for name in ('deno', 'node'):
         path = str(bundled_node) if name == 'node' and bundled_node.is_file() else shutil.which(name)
@@ -189,7 +189,7 @@ class OutputVideoPP(FFmpegPostProcessor):
         self.check_version()
         cmd = [self.executable, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
                '-progress', 'pipe:1', '-i', path, *opts, '-movflags', '+faststart', out_path]
-        self.write_debug(f'[YT Downloader] ffmpeg progress command: {cmd!r}')
+        self.write_debug(f'[Noctube] ffmpeg progress command: {cmd!r}')
         process = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
             text=True, encoding='utf-8', errors='replace', bufsize=1,
@@ -365,7 +365,7 @@ class OutputVideoPP(FFmpegPostProcessor):
         self._active_duration = float(info.get('duration') or stream.get('duration') or 0)
         self._active_strategy = strategy
         self._active_fallback = False
-        self.write_debug(f'[YT Downloader] video conversion strategy: {strategy}')
+        self.write_debug(f'[Noctube] video conversion strategy: {strategy}')
         self._report_strategy(strategy)
         try:
             try:
@@ -376,7 +376,7 @@ class OutputVideoPP(FFmpegPostProcessor):
                 if os.path.isfile(temporary):
                     os.remove(temporary)
                 fallback_args, _, _ = self._conversion_args(stream, force_cpu=True)
-                self.write_debug('[YT Downloader] hardware encoder failed; retrying with CPU')
+                self.write_debug('[Noctube] hardware encoder failed; retrying with CPU')
                 self._active_strategy = 'cpu'
                 self._active_fallback = True
                 self._report_strategy('cpu', fallback=True)

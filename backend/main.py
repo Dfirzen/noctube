@@ -128,7 +128,7 @@ def handle_capabilities() -> None:
                    "code": "CAPABILITIES_ERROR"})
 
 def main():
-    parser = argparse.ArgumentParser(description="YT Downloader Backend Engine")
+    parser = argparse.ArgumentParser(description="Noctube Backend Engine")
     parser.add_argument("command", choices=["info", "download", "ping", "capabilities"], help="Command to execute")
     parser.add_argument("--url", type=str, help="Video URL for info")
     parser.add_argument("--browser", type=str, default="", help="Browser for cookies (e.g. chrome, edge, firefox)")
