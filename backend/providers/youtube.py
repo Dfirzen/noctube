@@ -80,11 +80,17 @@ def select_hardware_encoder(codec, ffmpeg_path):
     if codec not in {'h264', 'h265'}:
         return None, None
     suffix = 'h264' if codec == 'h264' else 'hevc'
+    # AMF needs AMD's proprietary runtime (libamfrt), absent on
+    # open-driver Linux (Mesa/Bazzite), where VAAPI is the AMD path.
+    # Only offer AMF on Windows so capabilities stay honest and
+    # conversions do not waste a doomed hardware attempt.
     candidates = [
         ('nvidia', f'{suffix}_nvenc', 'nvenc'),
         ('amd', f'{suffix}_amf', 'amf'),
         ('intel', f'{suffix}_qsv', 'qsv'),
     ]
+    if os.name != 'nt':
+        candidates = [c for c in candidates if c[2] != 'amf']
     vendors = detected_gpu_vendors()
     encoders = available_ffmpeg_encoders(ffmpeg_path)
     for vendor, encoder, strategy in candidates:
