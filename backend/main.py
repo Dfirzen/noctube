@@ -64,12 +64,15 @@ def handle_download(payload_str: str) -> None:
             payload_str = sys.stdin.read()
 
         data = json.loads(payload_str)
-        url = data.get("url")
+        if not isinstance(data, dict):
+            send_json({"type": "error", "success": False, "error": "Payload inválido", "code": "PAYLOAD_ERROR"})
+            return
+        url = data.get("url") if isinstance(data.get("url"), str) else None
         if not url:
             send_json({"type": "error", "success": False, "error": "URL não fornecida", "code": "EMPTY_URL"})
             return
 
-        output_dir = data.get("output_dir") or os.path.expanduser("~/Downloads")
+        output_dir = data.get("output_dir") if isinstance(data.get("output_dir"), str) and data.get("output_dir") else os.path.expanduser("~/Downloads")
         mode = data.get("mode", "video")
         quality_height = data.get("quality_height")
         video_format = data.get("video_format", "mp4")
@@ -79,10 +82,11 @@ def handle_download(payload_str: str) -> None:
         audio_codec_in_video = data.get("audio_codec_in_video", "auto")
         audio_format = data.get("audio_format", "mp3")
         audio_bitrate = data.get("audio_bitrate", "320")
-        custom_filename = data.get("custom_filename")
-        browser_raw = data.get("browser")
+        browser_raw = data.get("browser") if isinstance(data.get("browser"), str) else None
         browser = browser_raw.strip().lower() if browser_raw and browser_raw.strip().lower() != "none" else None
         cookie_file_raw = data.get("cookie_file") or data.get("cookieFile")
+        if not isinstance(cookie_file_raw, str):
+            cookie_file_raw = None
         cookie_file = cookie_file_raw.strip() if cookie_file_raw else None
 
         options = DownloadOptions(
@@ -97,7 +101,6 @@ def handle_download(payload_str: str) -> None:
             audio_codec_in_video=audio_codec_in_video,
             audio_format=audio_format,
             audio_bitrate=audio_bitrate,
-            custom_filename=custom_filename,
             browser=browser,
             cookie_file=cookie_file
         )

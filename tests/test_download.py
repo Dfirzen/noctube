@@ -173,7 +173,9 @@ class DownloadTests(unittest.TestCase):
         self.assertNotIn('-b:a', args)
 
     def test_hardware_encoder_requires_matching_gpu_and_ffmpeg_support(self):
-        with patch('backend.providers.youtube.detected_gpu_vendors', return_value=frozenset({'amd'})), \
+        # AMF is the Windows AMD path; on Linux AMD uses VAAPI instead.
+        with patch('backend.providers.youtube.os.name', 'nt'), \
+                patch('backend.providers.youtube.detected_gpu_vendors', return_value=frozenset({'amd'})), \
                 patch('backend.providers.youtube.available_ffmpeg_encoders',
                       return_value=frozenset({'h264_amf', 'hevc_amf', 'h264_nvenc'})):
             self.assertEqual(select_hardware_encoder('h264', 'ffmpeg'), ('h264_amf', 'amf'))
