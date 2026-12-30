@@ -15,7 +15,8 @@
     "dist:installer": "npm run dist",
     "dist:portable": "npm run build:react && electron-builder --win portable",
     "dist:win": "npm run build:react && npm run prepare:nsis && electron-builder --win nsis",
-    "dist:linux": "npm run build:react && electron-builder --linux AppImage tar.gz"
+    "dist:linux": "npm run build:react && npm run prepare:linux-backend && electron-builder --linux AppImage tar.gz",
+    "prepare:linux-backend": "node scripts/prepare-linux-backend.cjs"
   },
   "keywords": [
     "youtube",
@@ -62,6 +63,15 @@
         "to": "backend_runtime",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": [
+          "**/*.py",
+          "requirements.txt",
+          "vendor/**/*"
         ]
       }
     ],

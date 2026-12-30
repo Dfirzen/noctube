@@ -112,6 +112,13 @@ def hardware_capabilities(ffmpeg_path=None):
 
 
 def javascript_runtimes():
+    # O main process do Electron aponta NOCTUBE_JS_RUNTIME_PATH para o
+    # próprio binário do Electron (que vira Node com
+    # ELECTRON_RUN_AS_NODE=1, herdado pelo yt-dlp): assim o pacote não
+    # depende de Node/Deno instalados no sistema.
+    electron_node = os.environ.get('NOCTUBE_JS_RUNTIME_PATH', '')
+    if electron_node and Path(electron_node).is_file():
+        return {'node': {'path': electron_node}}
     bundled_node = Path(sys.executable).parent / ('node.exe' if os.name == 'nt' else 'node')
     result = {}
     for name in ('deno', 'node'):

@@ -42,10 +42,14 @@ def ensure_local_ffmpeg() -> str:
 def get_ffmpeg_path() -> str:
     """
     Locates the FFmpeg binary in the following priority:
-    1. Bundled runtime directory (next to the Python executable)
+    1. Bundled runtime directory (next to the Python executable;
+       Windows embedded runtime — on Linux sys.executable is the
+       system python3, so this is usually /usr/bin/ffmpeg)
     2. Legacy PyInstaller bundled directories
-    3. Local backend/bin/<ffmpeg>
-    4. System PATH ffmpeg
+    3. System PATH ffmpeg (Linux: the distro build is the one with
+       VAAPI; the static imageio-ffmpeg binary has no hardware
+       encoders and must never shadow it)
+    4. Local backend/bin/<ffmpeg>
     5. imageio-ffmpeg bundled binary
     """
     runtime_ffmpeg = os.path.join(os.path.dirname(sys.executable), FFMPEG_NAME)
@@ -63,6 +67,11 @@ def get_ffmpeg_path() -> str:
         for candidate in candidates:
             if os.path.exists(candidate):
                 return os.path.abspath(candidate)
+
+    if not IS_WINDOWS:
+        system_ffmpeg = shutil.which("ffmpeg")
+        if system_ffmpeg:
+            return system_ffmpeg
 
     local_bin = ensure_local_ffmpeg()
     if local_bin and os.path.exists(local_bin):

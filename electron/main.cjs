@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const { resolveBackendCommand } = require('./backendCommand.cjs');
 
 let mainWindow = null;
 let activeDownloadProcess = null;
@@ -20,42 +21,44 @@ function stopProcessTree(proc) {
   });
 }
 
-// Determine backend executable path
+// Determine backend executable path. Packaged builds must resolve the
+// backend outside app.asar (see backendCommand.cjs): an external
+// python cannot open files inside the asar archive.
 function getBackendCommand() {
-  const isPackaged = app.isPackaged;
-  const isWindows = process.platform === 'win32';
-
-  if (isPackaged) {
-    // Production: bundled Python runtime plus local backend source.
-    const runtimeDir = path.join(process.resourcesPath, 'backend_runtime');
-    const bundledPython = path.join(runtimeDir, isWindows ? 'python.exe' : 'python');
-    const bundledMain = path.join(runtimeDir, 'backend', 'main.py');
-    if (fs.existsSync(bundledPython) && fs.existsSync(bundledMain)) {
-      return { command: bundledPython, argsPrefix: [bundledMain] };
-    }
+  const resolved = resolveBackendCommand({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    appDir: path.resolve(__dirname, '..'),
+    existsSync: fs.existsSync,
+  });
+  // O yt-dlp precisa de um runtime JavaScript (Node 22+/Deno). O
+  // próprio binário do Electron serve como Node com
+  // ELECTRON_RUN_AS_NODE=1, então o pacote não depende de Node
+  // instalado no sistema. O backend lê NOCTUBE_JS_RUNTIME_PATH.
+  const env = {
+    ...resolved.env,
+    NOCTUBE_JS_RUNTIME_PATH: process.execPath,
+    ELECTRON_RUN_AS_NODE: '1',
+  };
+  if (resolved.env.PYTHONPATH && process.env.PYTHONPATH) {
+    env.PYTHONPATH = resolved.env.PYTHONPATH + path.delimiter + process.env.PYTHONPATH;
   }
+  return { ...resolved, env };
+}
 
-  // Development: run python script from .venv
-  const venvPython = isWindows
-    ? path.resolve(__dirname, '..', '.venv', 'Scripts', 'python.exe')
-    : path.resolve(__dirname, '..', '.venv', 'bin', 'python');
-  const mainPy = path.resolve(__dirname, '..', 'backend', 'main.py');
-  
-  if (fs.existsSync(venvPython)) {
-    return { command: venvPython, argsPrefix: [mainPy] };
-  }
-
-  // Fallback to system python
-  return { command: isWindows ? 'python' : 'python3', argsPrefix: [mainPy] };
+function backendSpawnOptions(backend) {
+  return {
+    windowsHide: true,
+    env: { ...process.env, ...backend.env, PYTHONIOENCODING: 'utf-8' },
+  };
 }
 
 function runBackendJsonCommand(commandName) {
   return new Promise((resolve) => {
-    const { command, argsPrefix } = getBackendCommand();
-    const proc = spawn(command, [...argsPrefix, commandName], {
-      windowsHide: true,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
-    });
+    const backend = getBackendCommand();
+    const proc = spawn(backend.command, [...backend.argsPrefix, commandName],
+      backendSpawnOptions(backend));
     let stdoutData = '';
     let stderrData = '';
     proc.stdout.on('data', chunk => { stdoutData += chunk.toString('utf-8'); });
@@ -262,7 +265,7 @@ handle('shell:open-external', async (event, url) => {
 // 6. Analyze URL (supports string url or options object)
 handle('backend:analyze-url', async (event, payload) => {
   return new Promise((resolve) => {
-    const { command, argsPrefix } = getBackendCommand();
+    const backend = getBackendCommand();
 
     let url = '';
     let browser = '';
@@ -278,15 +281,12 @@ handle('backend:analyze-url', async (event, payload) => {
 
     const payloadObj = { url, browser, cookie_file: cookieFile };
     const b64 = Buffer.from(JSON.stringify(payloadObj), 'utf-8').toString('base64');
-    const args = [...argsPrefix, 'info', '--payload-b64', b64];
+    const args = [...backend.argsPrefix, 'info', '--payload-b64', b64];
 
     let stdoutData = '';
     let stderrData = '';
 
-    const proc = spawn(command, args, {
-      windowsHide: true,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
-    });
+    const proc = spawn(backend.command, args, backendSpawnOptions(backend));
 
     proc.stdout.on('data', (chunk) => {
       stdoutData += chunk.toString('utf-8');
@@ -334,15 +334,12 @@ handle('backend:download-media', async (event, options) => {
       return;
     }
 
-    const { command, argsPrefix } = getBackendCommand();
+    const backend = getBackendCommand();
     const payloadStr = JSON.stringify(options);
     const b64Payload = Buffer.from(payloadStr, 'utf-8').toString('base64');
-    const args = [...argsPrefix, 'download', '--payload-b64', b64Payload];
+    const args = [...backend.argsPrefix, 'download', '--payload-b64', b64Payload];
 
-    const proc = spawn(command, args, {
-      windowsHide: true,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
-    });
+    const proc = spawn(backend.command, args, backendSpawnOptions(backend));
 
     activeDownloadProcess = proc;
     let stdoutBuffer = '';
