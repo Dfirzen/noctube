@@ -23,11 +23,12 @@ function stopProcessTree(proc) {
 // Determine backend executable path
 function getBackendCommand() {
   const isPackaged = app.isPackaged;
-  
+  const isWindows = process.platform === 'win32';
+
   if (isPackaged) {
-    // Production: official signed embedded Python runtime plus local backend source.
+    // Production: bundled Python runtime plus local backend source.
     const runtimeDir = path.join(process.resourcesPath, 'backend_runtime');
-    const bundledPython = path.join(runtimeDir, 'python.exe');
+    const bundledPython = path.join(runtimeDir, isWindows ? 'python.exe' : 'python');
     const bundledMain = path.join(runtimeDir, 'backend', 'main.py');
     if (fs.existsSync(bundledPython) && fs.existsSync(bundledMain)) {
       return { command: bundledPython, argsPrefix: [bundledMain] };
@@ -35,7 +36,9 @@ function getBackendCommand() {
   }
 
   // Development: run python script from .venv
-  const venvPython = path.resolve(__dirname, '..', '.venv', 'Scripts', 'python.exe');
+  const venvPython = isWindows
+    ? path.resolve(__dirname, '..', '.venv', 'Scripts', 'python.exe')
+    : path.resolve(__dirname, '..', '.venv', 'bin', 'python');
   const mainPy = path.resolve(__dirname, '..', 'backend', 'main.py');
   
   if (fs.existsSync(venvPython)) {
@@ -43,7 +46,7 @@ function getBackendCommand() {
   }
 
   // Fallback to system python
-  return { command: 'python', argsPrefix: [mainPy] };
+  return { command: isWindows ? 'python' : 'python3', argsPrefix: [mainPy] };
 }
 
 function runBackendJsonCommand(commandName) {
@@ -81,7 +84,7 @@ function createWindow() {
     minWidth: Math.min(840, workArea.width),
     minHeight: Math.min(760, workArea.height),
     center: true,
-    title: 'YT Downloader',
+    title: 'Noctube',
     backgroundColor: '#0a0d14',
     icon: windowIcon,
     show: false,
@@ -90,7 +93,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -108,10 +111,22 @@ function createWindow() {
     mainWindow.show();
   });
 
-  // Open external links in real browser
+  // Open external links in the real browser, http(s) only: other
+  // schemes (file:, custom protocols) must never reach the OS handler.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isSafeExternalUrl(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // The renderer must never navigate away from the app itself: a
+  // remote page would inherit the preload bridge. External http(s)
+  // links go to the system browser instead.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const allowed = url.startsWith('file://') || url.startsWith('http://localhost:5173');
+    if (!allowed) {
+      event.preventDefault();
+      if (isSafeExternalUrl(url)) shell.openExternal(url);
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -127,7 +142,7 @@ function createWindow() {
 
 // App lifecycle
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.ytdownloader.app');
+  if (process.platform === 'win32') app.setAppUserModelId('com.ytdownloader.app');
   createWindow();
 
   app.on('activate', () => {
@@ -141,10 +156,32 @@ app.on('window-all-closed', () => {
   }
 });
 
-// IPC Handlers
+function isSafeExternalUrl(url) {
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+const MEDIA_EXTENSIONS = new Set([
+  '.mp4', '.mkv', '.webm', '.mov', '.avi', '.mp3', '.m4a', '.aac',
+  '.flac', '.wav', '.opus', '.ogg',
+]);
+
+// IPC Handlers. Every handler only answers the app's own window, so a
+// stray webContents can never drive the backend or the shell.
+function handle(channel, fn) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) {
+      throw new Error('IPC recusado: origem não reconhecida.');
+    }
+    return fn(event, ...args);
+  });
+}
 
 // 1. Select Folder
-ipcMain.handle('dialog:select-directory', async (event, defaultPath) => {
+handle('dialog:select-directory', async (event, defaultPath) => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Selecione a pasta de destino',
     defaultPath: defaultPath || app.getPath('downloads'),
@@ -158,7 +195,7 @@ ipcMain.handle('dialog:select-directory', async (event, defaultPath) => {
 });
 
 // 1b. Select Cookie File (cookies.txt)
-ipcMain.handle('dialog:select-cookie-file', async (event, defaultPath) => {
+handle('dialog:select-cookie-file', async (event, defaultPath) => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Selecione o arquivo de cookies (cookies.txt)',
     defaultPath: defaultPath || app.getPath('downloads'),
@@ -176,7 +213,7 @@ ipcMain.handle('dialog:select-cookie-file', async (event, defaultPath) => {
 });
 
 // 1c. File Exists Check
-ipcMain.handle('fs:file-exists', async (event, filePath) => {
+handle('fs:file-exists', async (event, filePath) => {
   if (!filePath || typeof filePath !== 'string') return false;
   try {
     return fs.existsSync(filePath);
@@ -186,33 +223,36 @@ ipcMain.handle('fs:file-exists', async (event, filePath) => {
 });
 
 // 2. Default Downloads Folder
-ipcMain.handle('app:get-default-download-dir', () => {
+handle('app:get-default-download-dir', () => {
   return app.getPath('downloads');
 });
 
-ipcMain.handle('app:get-version', () => app.getVersion());
+handle('app:get-version', () => app.getVersion());
 
-ipcMain.handle('backend:get-capabilities', () => runBackendJsonCommand('capabilities'));
+handle('backend:get-capabilities', () => runBackendJsonCommand('capabilities'));
 
 // 3. Open Folder in File Explorer
-ipcMain.handle('shell:open-folder', async (event, folderPath) => {
-  if (folderPath && fs.existsSync(folderPath)) {
+handle('shell:open-folder', async (event, folderPath) => {
+  if (typeof folderPath === 'string' && fs.existsSync(folderPath)
+      && fs.statSync(folderPath).isDirectory()) {
     return await shell.openPath(folderPath);
   }
   return false;
 });
 
 // 4. Open the file in its default player
-ipcMain.handle('shell:open-file', async (event, filePath) => {
-  if (filePath && fs.existsSync(filePath)) {
+handle('shell:open-file', async (event, filePath) => {
+  // Media files only: openPath on an executable/script would run it.
+  if (typeof filePath === 'string' && fs.existsSync(filePath)
+      && MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
     return await shell.openPath(filePath);
   }
   return false;
 });
 
 // 5. Open External Link
-ipcMain.handle('shell:open-external', async (event, url) => {
-  if (url) {
+handle('shell:open-external', async (event, url) => {
+  if (isSafeExternalUrl(url)) {
     shell.openExternal(url);
     return true;
   }
@@ -220,7 +260,7 @@ ipcMain.handle('shell:open-external', async (event, url) => {
 });
 
 // 6. Analyze URL (supports string url or options object)
-ipcMain.handle('backend:analyze-url', async (event, payload) => {
+handle('backend:analyze-url', async (event, payload) => {
   return new Promise((resolve) => {
     const { command, argsPrefix } = getBackendCommand();
 
@@ -287,7 +327,7 @@ ipcMain.handle('backend:analyze-url', async (event, payload) => {
 });
 
 // 7. Download Media
-ipcMain.handle('backend:download-media', async (event, options) => {
+handle('backend:download-media', async (event, options) => {
   return new Promise((resolve) => {
     if (activeDownloadProcess) {
       resolve({ success: false, error: 'Já existe um download em andamento.', code: 'DOWNLOAD_BUSY' });
@@ -376,7 +416,7 @@ ipcMain.handle('backend:download-media', async (event, options) => {
 });
 
 // 8. Cancel Active Download
-ipcMain.handle('backend:cancel-download', async () => {
+handle('backend:cancel-download', async () => {
   if (activeDownloadProcess) {
     const proc = activeDownloadProcess;
     proc.cancelled = true;

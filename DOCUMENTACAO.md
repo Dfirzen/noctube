@@ -1,6 +1,6 @@
-# 🎬 YT Downloader — Guia e Visão Geral Técnica
+# 🎬 Noctube — Guia e Visão Geral Técnica
 
-Documento detalhado sobre a concepção, arquitetura, estado de implementação e próximos passos do **YT Downloader**.
+Documento detalhado sobre a concepção, arquitetura, estado de implementação e próximos passos do **Noctube**.
 
 ---
 

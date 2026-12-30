@@ -1,4 +1,4 @@
-# 🎬 YT Downloader — Documentação Completa do Projeto
+# 🎬 Noctube — Documentação Completa do Projeto
 
 > **Aplicação desktop minimalista, moderna e de alto desempenho para download e conversão de vídeos e áudios do YouTube.**  
 > Construída com **Electron + React** no Front-end e um motor autônomo em **Python + yt-dlp + FFmpeg** no Back-end.
@@ -30,7 +30,7 @@
 ## 💡 Visão Geral & Proposta de Valor
 
 ### O que é o projeto?
-O **YT Downloader** é um aplicativo desktop projetado para resolver as principais dores de cabeça ao baixar mídias da internet:
+O **Noctube** é um aplicativo desktop projetado para resolver as principais dores de cabeça ao baixar mídias da internet:
 - **Sem anúncios intrusivos, pop-ups ou riscos de segurança** comuns em sites e conversores online.
 - **Sem perda de qualidade**: utiliza o motor líder da indústria (`yt-dlp`) e transcodificação direta via `FFmpeg 7.1`, baixando fluxos em qualidade máxima nativa (incluindo 4K, 8K e 60 FPS).
 - **Download público sem configuração de cookies**: o fluxo padrão usa `yt-dlp`, o resolvedor EJS e um runtime JavaScript empacotado. Cookies de navegador ou um arquivo `cookies.txt` ficam disponíveis nas configurações somente para vídeos que realmente exigem uma sessão autenticada.
@@ -226,7 +226,7 @@ Basta dar um **duplo clique no arquivo `build.bat`**, ou executar no terminal:
 # Compila o backend, o frontend e empacota o executável
 .\build.bat
 ```
-O instalador NSIS é a saída principal e será salvo como `dist-electron/YT Downloader Setup X.Y.Z.exe`. Ele cria atalhos, registra o aplicativo no Windows e inclui um desinstalador. A versão portátil continua disponível pela segunda opção do script ou pelo comando `npm run dist:portable`.
+O instalador NSIS é a saída principal e será salvo como `dist-electron/Noctube Setup X.Y.Z.exe`. Ele cria atalhos, registra o aplicativo no Windows e inclui um desinstalador. A versão portátil continua disponível pela segunda opção do script ou pelo comando `npm run dist:portable`.
 
 Antes da compilação, o script mostra a versão atual e permite incrementar `patch`, `minor` ou `major`, ou manter a versão para um rebuild local. Para versões incrementadas, ele também pergunta se deve criar um commit e uma tag Git no formato `vX.Y.Z`. A criação da release Git só acontece depois de um build bem-sucedido e apenas quando o repositório estava limpo antes da alteração de versão.
 

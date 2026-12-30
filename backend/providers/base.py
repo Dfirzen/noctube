@@ -90,7 +90,6 @@ class DownloadOptions:
     audio_codec_in_video: str = "auto" # auto, aac, mp3, opus, flac
     audio_format: str = "mp3"  # mp3, flac, wav, aac, m4a, opus
     audio_bitrate: str = "320" # 320, 256, 192, 128
-    custom_filename: Optional[str] = None
     browser: Optional[str] = None      # for --cookies-from-browser
     cookie_file: Optional[str] = None  # for custom cookies file
 
