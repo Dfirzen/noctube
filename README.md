@@ -205,17 +205,21 @@ YTdownloader/
   `Dfirzen/noctube`; havendo versão maior, banner discreto
   "Nova versão do Noctube disponível 🌙" com **Atualizar** /
   **Depois** (adiar esconde aquela versão por 3 dias).
-- **Botão "Verificar atualizações"** ao lado de Configurações, com a
-  versão atual visível ("Noctube vX.Y.Z · Verificar atualizações"),
+- **Botão "Verificar atualizações"** ao lado de Configurações — botão
+  pill de verdade (fundo roxo, borda dourada, ícone ↻, hover claro;
+  destaque reforçado na v2.1.1, feedback do Diego de que parecia um
+  link simbólico), com a versão atual visível
+  ("Noctube vX.Y.Z · Verificar atualizações"),
   força a consulta na hora com retorno amigável nos três casos
   (nova versão, já atualizado, não deu para verificar).
 - "Atualizar" baixa o asset da plataforma (AppImage no Linux,
   instalador no Windows) para Downloads, confere o tamanho com o da
   API e abre para a pessoa concluir. Sem token embutido; só aceita
   URL de `github.com/Dfirzen/noctube/releases/download/…`.
-- Enquanto o repositório estiver privado, a consulta falha em
-  silêncio (a verificação manual avisa com calma); quando ele ficar
-  público e houver Release publicada, o ciclo passa a funcionar.
+- Repositório público desde 30/12/2026, com a Release v2.1.0
+  publicada; a v2.1.1 (destaque do botão) é a prova do ciclo:
+  clicar em "Verificar atualizações" na v2.1.0 deve mostrar o
+  banner e baixar o AppImage novo.
 
 ### 8. Automação de Scripts de Dev e Compilação de Produção
 - `dev.bat`: Cria o `.venv` caso não exista, instala os pacotes do `requirements.txt` e `package.json` e inicializa tanto o servidor do Vite quanto o Electron concorrentemente.
