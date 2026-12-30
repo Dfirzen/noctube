@@ -21,6 +21,19 @@ contextBridge.exposeInMainWorld('api', {
   openFile: (filePath) => ipcRenderer.invoke('shell:open-file', filePath),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
 
+  // Atualização do próprio app (GitHub Releases)
+  checkForUpdate: () => ipcRenderer.invoke('update:check-auto'),
+  checkForUpdateNow: () => ipcRenderer.invoke('update:check-now'),
+  dismissUpdate: (tag) => ipcRenderer.invoke('update:dismiss', tag),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  onUpdateProgress: (callback) => {
+    const subscription = (event, data) => callback(data);
+    ipcRenderer.on('update:progress', subscription);
+    return () => {
+      ipcRenderer.removeListener('update:progress', subscription);
+    };
+  },
+
   // Progress Event Stream Listener
   onProgress: (callback) => {
     const subscription = (event, data) => callback(data);
