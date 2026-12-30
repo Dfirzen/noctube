@@ -1,65 +1,39 @@
 import React from 'react';
-import { User, Eye, Calendar, Film } from 'lucide-react';
+import { Film } from 'lucide-react';
+import { SiteBadge } from './UrlInput';
 
 function formatViews(views) {
-  if (!views && views !== 0) return null;
-  if (views >= 1_000_000_000) return `${(views / 1_000_000_000).toFixed(1)}B views`;
-  if (views >= 1_000_000) return `${(views / 1_000_000).toFixed(1)}M views`;
-  if (views >= 1_000) return `${(views / 1_000).toFixed(1)}K views`;
+  if (views == null) return null;
+  if (views >= 1e9) return `${(views / 1e9).toFixed(1)}B views`;
+  if (views >= 1e6) return `${(views / 1e6).toFixed(1)}M views`;
+  if (views >= 1e3) return `${(views / 1e3).toFixed(1)}K views`;
   return `${views} views`;
 }
 
-function formatDate(dateStr) {
-  if (!dateStr || dateStr.length !== 8) return null;
-  const year = dateStr.substring(0, 4);
-  const month = dateStr.substring(4, 6);
-  const day = dateStr.substring(6, 8);
-  return `${day}/${month}/${year}`;
-}
-
-export default function VideoCard({ videoInfo }) {
+// Prévia compacta, igual ao Android: miniatura pequena, título e informações.
+export default function VideoCard({ videoInfo, site }) {
   if (!videoInfo) return null;
-
-  const { title, thumbnail, duration_formatted, author, view_count, upload_date } = videoInfo;
-
+  const { title, thumbnail, duration_formatted, author, view_count, estimated_size_mb, audio_only } = videoInfo;
+  const meta = [author, formatViews(view_count),
+    estimated_size_mb ? `cerca de ${estimated_size_mb >= 1024 ? (estimated_size_mb / 1024).toFixed(1) + ' GB' : Math.round(estimated_size_mb) + ' MB'}` : null,
+  ].filter(Boolean).join(' · ');
   return (
     <div className="glass-panel video-preview-card">
-      <div className="thumbnail-container">
-        {thumbnail ? (
-          <img src={thumbnail} alt={title} className="thumbnail-img" />
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#64748b' }}>
-            <Film size={32} />
-          </div>
-        )}
-        {duration_formatted && (
-          <span className="duration-badge">{duration_formatted}</span>
-        )}
-      </div>
-
+      {thumbnail ? (
+        <div className="thumbnail-container">
+          <img src={thumbnail} alt="" className="thumbnail-img" />
+          {duration_formatted && duration_formatted !== '00:00' && (
+            <span className="duration-badge">{duration_formatted}</span>
+          )}
+        </div>
+      ) : (
+        <div className="thumbnail-container thumbnail-empty"><Film size={26} /></div>
+      )}
       <div className="video-info-content">
-        <div>
-          <h2 className="video-title" title={title}>{title}</h2>
-          <div className="video-channel">
-            <User size={14} color="#94a3b8" />
-            <span>{author || 'Canal do YouTube'}</span>
-          </div>
-        </div>
-
-        <div className="video-stats">
-          {view_count != null && (
-            <div className="stat-item" title={`${view_count.toLocaleString()} visualizações`}>
-              <Eye size={13} />
-              <span>{formatViews(view_count)}</span>
-            </div>
-          )}
-          {upload_date && (
-            <div className="stat-item">
-              <Calendar size={13} />
-              <span>{formatDate(upload_date)}</span>
-            </div>
-          )}
-        </div>
+        <SiteBadge site={site} />
+        <h2 className="video-title" title={title}>{title}</h2>
+        {meta && <p className="video-meta">{meta}</p>}
+        {audio_only && <p className="settings-help">Este site só tem áudio — o botão de vídeo baixa o áudio 🌙</p>}
       </div>
     </div>
   );

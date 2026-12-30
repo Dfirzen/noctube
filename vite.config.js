@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // Content-Security-Policy for the packaged app only: in dev, Vite's
 // React-refresh preamble is an inline script and would be blocked.
-// Thumbnails come from YouTube's image CDN; fonts from Google Fonts.
+// Thumbnails come from site CDNs; fonts are bundled locally (Fredoka).
 const cspPlugin = {
   name: 'noctube-csp',
   apply: 'build',
@@ -15,8 +15,8 @@ const cspPlugin = {
         content: [
           "default-src 'self'",
           "script-src 'self'",
-          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-          "font-src 'self' https://fonts.gstatic.com",
+          "style-src 'self' 'unsafe-inline'",
+          "font-src 'self'",
           "img-src 'self' data: https:",
           "connect-src 'self'",
           "object-src 'none'",

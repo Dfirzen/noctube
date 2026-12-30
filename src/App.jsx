@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Header from './components/Header';
+import Starfield from './components/Starfield';
 import UrlInput from './components/UrlInput';
 import CookieSettings from './components/CookieSettings';
 import VideoCard from './components/VideoCard';
@@ -9,11 +10,16 @@ import DownloadProgress from './components/DownloadProgress';
 import CompleteCard from './components/CompleteCard';
 import ErrorBanner from './components/ErrorBanner';
 import SettingsDialog from './components/SettingsDialog';
-import { Settings, SlidersHorizontal, ArrowDownToLine } from 'lucide-react';
+import { Settings, SlidersHorizontal, Film, Music } from 'lucide-react';
 import { STORAGE_KEY, readPreferences, authPayload, qualityNotice, mediaSummary, mediaError } from './preferences';
+import { siteFromUrl, extractUrl, dePhrase } from './siteInfo';
+
+// Jornada sincronizada com o Android: colar link (selinho do site),
+// Baixar vídeo / Baixar áudio com configurações salvas, Configurar formato
+// em abas, prévia compacta e status fixo com uma etapa por vez.
 export default function App() {
   const [preferences, setPreferences] = useState(readPreferences);
-  const [media, setMedia] = useState(() => preferences.media);
+  const [url, setUrl] = useState('');
   const [appState, setAppState] = useState('idle');
   const [videoInfo, setVideoInfo] = useState(null);
   const [progress, setProgress] = useState(null);
@@ -21,17 +27,20 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [dialog, setDialog] = useState(null);
-  const [draftMedia, setDraftMedia] = useState(media);
+  const [formatTab, setFormatTab] = useState('video');
+  const [draftVideo, setDraftVideo] = useState(preferences.videoMedia);
+  const [draftAudio, setDraftAudio] = useState(preferences.audioMedia);
   const [draftAuth, setDraftAuth] = useState(preferences.auth);
-  const [remember, setRemember] = useState(true);
   const [dialogError, setDialogError] = useState('');
   const [appVersion, setAppVersion] = useState('');
   const [capabilities, setCapabilities] = useState(null);
   const [conversion, setConversion] = useState(null);
+  const [activeMode, setActiveMode] = useState('video');
   const cancelling = useRef(false);
   const busy = appState === 'analyzing' || appState === 'downloading';
-  const notice = videoInfo ? qualityNotice(media, videoInfo.qualities) : '';
-  const invalid = mediaError(media) || notice;
+  const site = siteFromUrl(videoInfo?.url || url);
+  const videoInvalid = mediaError(preferences.videoMedia) ||
+    (videoInfo ? qualityNotice(preferences.videoMedia, videoInfo.qualities || []) : '');
   useEffect(() => {
     if (!preferences.directory) window.api?.getDefaultDownloadDir().then(directory => setPreferences(p => ({ ...p, directory: p.directory || directory })));
     window.api?.getAppVersion?.().then(setAppVersion).catch(() => {});
@@ -54,13 +63,13 @@ export default function App() {
     catch { setDialogError('Não foi possível salvar suas preferências neste computador.'); return false; }
   }
   function openDialog(name) {
-    setDraftMedia({ ...media }); setDraftAuth({ ...preferences.auth }); setRemember(true); setDialogError(''); setDialog(name);
+    setDraftVideo({ ...preferences.videoMedia }); setDraftAudio({ ...preferences.audioMedia });
+    setDraftAuth({ ...preferences.auth }); setDialogError(''); setDialog(name);
   }
   async function saveDialog() {
     if (dialog === 'media') {
-      if (mediaError(draftMedia) || (videoInfo && qualityNotice(draftMedia, videoInfo.qualities))) return;
-      if (remember && !persist({ ...preferences, media: draftMedia })) return;
-      setMedia(draftMedia);
+      if (mediaError(draftVideo)) return;
+      if (!persist({ ...preferences, videoMedia: draftVideo, audioMedia: draftAudio, media: draftVideo })) return;
     } else {
       try {
         if (draftAuth.mode === 'file' && (!draftAuth.cookie_file || !await window.api.fileExists(draftAuth.cookie_file))) { setDialogError('Selecione um arquivo de cookies existente.'); return; }
@@ -70,21 +79,27 @@ export default function App() {
     }
     setDialog(null);
   }
-  async function handleAnalyze(url) {
-    setErrorMsg(''); setVideoInfo(null); setAppState('analyzing'); setProgress(null); setConversion(null); setDownloadResult(null); setMedia({ ...preferences.media });
+  async function handleAnalyze(rawUrl) {
+    const clean = extractUrl(rawUrl) || rawUrl;
+    setErrorMsg(''); setVideoInfo(null); setAppState('analyzing'); setProgress(null); setConversion(null); setDownloadResult(null);
     try {
-      if (!window.api?.analyzeUrl) throw new Error('Abra o aplicativo desktop para analisar e baixar vídeos.');
-      const res = await window.api.analyzeUrl({ url, ...authPayload(preferences.auth) });
-      if (!res?.success) throw new Error(res?.error || 'Não foi possível analisar o vídeo.');
+      if (!window.api?.analyzeUrl) throw new Error('Abra o aplicativo desktop para analisar e baixar.');
+      const res = await window.api.analyzeUrl({ url: clean, ...authPayload(preferences.auth) });
+      if (!res?.success) throw new Error(res?.error || 'Não foi possível analisar o link.');
       setVideoInfo(res.data); setAppState('ready');
     } catch (error) { setErrorMsg(error.message); setAppState('idle'); }
   }
-  async function startDownload() {
-    if (!videoInfo || !preferences.directory || invalid || busy) return;
+  async function startDownload(mode) {
+    if (!videoInfo || !preferences.directory || busy) return;
+    // Site só de áudio: o botão de vídeo baixa o áudio, sem erro (como no Android).
+    const effectiveMode = mode === 'video' && videoInfo.audio_only ? 'audio' : mode;
+    if (effectiveMode === 'video' && videoInvalid) { setErrorMsg(videoInvalid); return; }
+    const media = effectiveMode === 'video' ? preferences.videoMedia : preferences.audioMedia;
+    setActiveMode(effectiveMode);
     cancelling.current = false; setErrorMsg(''); setConversion(null); setAppState('downloading');
-    setProgress({ percent: 0, status: 'downloading', message: 'Conectando ao YouTube...' });
+    setProgress({ percent: 0, status: 'downloading', message: 'Preparando o download…' });
     try {
-      const res = await window.api.downloadMedia({ url: videoInfo.url, output_dir: preferences.directory, ...media, ...authPayload(preferences.auth) });
+      const res = await window.api.downloadMedia({ url: videoInfo.url, output_dir: preferences.directory, ...media, mode: effectiveMode, ...authPayload(preferences.auth) });
       if (cancelling.current || res?.code === 'CANCELLED') { setAppState('ready'); return; }
       if (!res?.success) throw new Error(res?.error || 'Não foi possível concluir o download.');
       setDownloadResult(res.data); setAppState('completed');
@@ -96,22 +111,50 @@ export default function App() {
     try { await window.api.cancelDownload(); }
     catch { cancelling.current = false; setIsCancelling(false); setErrorMsg('Não foi possível cancelar. Aguarde o processo terminar.'); }
   }
-  return <div className="app-container"><Header version={appVersion} capabilities={capabilities} conversion={conversion} isConverting={appState === 'downloading'} /><main className="main-content">
+  const stage = appState === 'analyzing'
+    ? `Analisando o link ${dePhrase(site)}…`
+    : progress?.phase === 'conversion' ? 'Convertendo com carinho…'
+    : progress?.message || 'Baixando sob a luz da lua…';
+  return <div className="app-container">
+    <Starfield />
+    <Header version={appVersion} capabilities={capabilities} conversion={conversion} isConverting={appState === 'downloading'} />
+    <main className="main-content">
     <div className="app-toolbar"><span className="settings-help">{preferences.auth.mode === 'none' ? 'Pronto para baixar · sem cookies' : 'Autenticação personalizada ativa'}</span><button className="btn-secondary" onClick={() => openDialog('app')} disabled={busy}><Settings size={16} />Configurações</button></div>
     <ErrorBanner error={errorMsg} onDismiss={() => setErrorMsg('')} />
-    <UrlInput onAnalyze={handleAnalyze} isAnalyzing={appState === 'analyzing'} disabled={appState === 'downloading'} />
-    {appState === 'downloading' && <DownloadProgress progress={progress} mode={media.mode} onCancel={cancelDownload} isCancelling={isCancelling} />}
+    <UrlInput url={url} setUrl={setUrl} onAnalyze={handleAnalyze} isAnalyzing={appState === 'analyzing'} disabled={appState === 'downloading'} />
+    {(appState === 'ready' || appState === 'downloading') && videoInfo && <VideoCard videoInfo={videoInfo} site={site} />}
+    {appState === 'analyzing' && <section className="glass-panel progress-card"><div className="progress-header"><span className="progress-stage">{stage}</span></div><div className="progress-bar-track"><div className="progress-bar-fill indeterminate" /></div></section>}
+    {appState === 'downloading' && <DownloadProgress progress={progress} stage={stage} onCancel={cancelDownload} isCancelling={isCancelling}
+      techDetails={`Site: ${site?.name || 'desconhecido'}\nModo: ${activeMode === 'audio' ? 'áudio' : 'vídeo'}\n${conversion ? `Conversão: ${conversion.label}${conversion.fallback ? ' (fallback CPU)' : ''}` : ''}`} />}
     {appState === 'completed' && <CompleteCard downloadResult={downloadResult} onReset={() => { setAppState('idle'); setVideoInfo(null); setErrorMsg(''); }} />}
-    {(appState === 'ready' || appState === 'downloading') && videoInfo && <VideoCard videoInfo={videoInfo} />}
     {appState !== 'completed' && <section className="glass-panel download-settings">
-      <div className="download-summary"><div><h2>{media.mode === 'audio' ? 'Somente áudio' : 'Vídeo com áudio'}</h2><p>{mediaSummary(media)}</p></div><button className="btn-secondary" onClick={() => openDialog('media')} disabled={busy}><SlidersHorizontal size={16} />Configurações de mídia</button></div>
-      {invalid && <p className="settings-notice" role="alert">{invalid}</p>}
-      <DestinationSelector destinationDir={preferences.directory} onSelectDir={directory => { if (!persist({ ...preferences, directory })) setErrorMsg('Não foi possível salvar a pasta de destino.'); }} disabled={busy} />
-      {appState === 'ready' ? <button className="btn-primary btn-download-action" onClick={startDownload} disabled={!!invalid || !preferences.directory}><ArrowDownToLine size={20} />{media.mode === 'audio' ? 'Baixar áudio' : 'Baixar vídeo'}</button> : appState === 'idle' && <p className="settings-help">Analise um link para conferir o vídeo e iniciar o download.</p>}
+      <div className="download-actions">
+        <button className="btn-primary btn-download-action" onClick={() => startDownload('video')} disabled={appState !== 'ready' || !preferences.directory}>
+          <Film size={20} />Baixar vídeo
+        </button>
+        <button className="btn-gold btn-download-action" onClick={() => startDownload('audio')} disabled={appState !== 'ready' || !preferences.directory}>
+          <Music size={20} />Baixar áudio
+        </button>
+      </div>
+      <p className="config-summary">Vídeo: {mediaSummary(preferences.videoMedia)} · Áudio: {mediaSummary(preferences.audioMedia)}</p>
+      {videoInvalid && appState === 'ready' && <p className="settings-notice" role="alert">{videoInvalid}</p>}
+      <div className="download-summary">
+        <DestinationSelector destinationDir={preferences.directory} onSelectDir={directory => { if (!persist({ ...preferences, directory })) setErrorMsg('Não foi possível salvar a pasta de destino.'); }} disabled={busy} />
+        <button className="btn-secondary" onClick={() => openDialog('media')} disabled={busy}><SlidersHorizontal size={16} />Configurar formato</button>
+      </div>
+      {appState === 'idle' && <p className="settings-help">Cole um link e toque em Analisar para conferir a prévia.</p>}
     </section>}
   </main>
-  {dialog && <SettingsDialog title={dialog === 'media' ? 'Configurações de mídia' : 'Configurações do aplicativo'} description={dialog === 'media' ? 'Escolha como o arquivo será salvo no seu computador.' : 'Ajuste a autenticação somente quando precisar.'} onClose={() => setDialog(null)} onSave={saveDialog} invalid={dialog === 'media' && !!(mediaError(draftMedia) || (videoInfo && qualityNotice(draftMedia, videoInfo.qualities)))}>
-    {dialog === 'media' ? <><FormatSelector media={draftMedia} setMedia={setDraftMedia} qualities={videoInfo?.qualities} notice={videoInfo ? qualityNotice(draftMedia, videoInfo.qualities) : ''} /><label className="remember-choice"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Usar estas preferências nos próximos downloads</label>{!remember && <p className="settings-help">As alterações valem apenas para o vídeo atual.</p>}</> : <CookieSettings auth={draftAuth} setAuth={setDraftAuth} />}
+  {dialog && <SettingsDialog title={dialog === 'media' ? 'Configurar formato' : 'Configurações do aplicativo'} description={dialog === 'media' ? 'Cada botão usa a configuração salva da sua aba.' : 'Ajuste a autenticação somente quando precisar.'} onClose={() => setDialog(null)} onSave={saveDialog} invalid={dialog === 'media' && !!mediaError(draftVideo)}>
+    {dialog === 'media' ? <>
+      <div className="format-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={formatTab === 'video'} className={`format-chip ${formatTab === 'video' ? 'selected' : ''}`} onClick={() => setFormatTab('video')}>Vídeo</button>
+        <button type="button" role="tab" aria-selected={formatTab === 'audio'} className={`format-chip ${formatTab === 'audio' ? 'selected' : ''}`} onClick={() => setFormatTab('audio')}>Áudio</button>
+      </div>
+      {formatTab === 'video'
+        ? <FormatSelector tab="video" media={draftVideo} setMedia={setDraftVideo} qualities={videoInfo?.qualities} notice={videoInfo ? qualityNotice(draftVideo, videoInfo.qualities || []) : ''} />
+        : <FormatSelector tab="audio" media={draftAudio} setMedia={setDraftAudio} qualities={videoInfo?.qualities} notice="" />}
+    </> : <CookieSettings auth={draftAuth} setAuth={setDraftAuth} />}
     {dialogError && <p role="alert" className="settings-notice">{dialogError}</p>}
   </SettingsDialog>}
   </div>;

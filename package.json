@@ -1,7 +1,7 @@
 {
   "name": "noctube",
   "version": "2.1.0",
-  "description": "Noctube — downloader desktop de vídeos e áudios do YouTube (Windows e Linux)",
+  "description": "Noctube — baixe vídeos e áudios de mais de 1.700 sites, sob a luz da lua (Windows e Linux)",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {

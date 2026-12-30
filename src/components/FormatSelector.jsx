@@ -3,17 +3,17 @@ import { COMPATIBILITY_PRESET, mediaError } from '../preferences';
 function Field({ label, value, onChange, children }) {
   return <label className="settings-field"><span>{label}</span><select value={value} onChange={e => onChange(e.target.value)}>{children}</select></label>;
 }
-export default function FormatSelector({ media, setMedia, qualities, notice }) {
+export default function FormatSelector({ media, setMedia, qualities, notice, tab }) {
   const customFields = new Set(['quality_height', 'video_format', 'video_codec', 'video_fps', 'audio_codec_in_video']);
   const set = (key, value) => setMedia(previous => ({ ...previous, [key]: value, ...(customFields.has(key) ? { video_profile: 'custom' } : {}) }));
   const error = mediaError(media);
   const resolutions = qualities || [4320, 2160, 1440, 1080, 720, 480, 360].map(height => ({ height, label: `${height}p` }));
   return <>
-    <div className="settings-group"><h3>O que deseja baixar?</h3><div className="settings-choice-row">
+    {!tab && <div className="settings-group"><h3>O que deseja baixar?</h3><div className="settings-choice-row">
       <button type="button" className={`format-chip ${media.mode === 'video' ? 'selected' : ''}`} aria-pressed={media.mode === 'video'} onClick={() => set('mode', 'video')}>Vídeo com áudio</button>
       <button type="button" className={`format-chip ${media.mode === 'audio' ? 'selected' : ''}`} aria-pressed={media.mode === 'audio'} onClick={() => set('mode', 'audio')}>Somente áudio</button>
-    </div></div>
-    {media.mode === 'video' ? <>
+    </div></div>}
+    {(tab ? tab === 'video' : media.mode === 'video') ? <>
       <div className={`compatibility-card ${media.video_profile === 'compatibility' ? 'selected' : ''}`}><div><h3>Maior compatibilidade</h3><p>MP4 + H.264 + AAC, até 1080p e até 30 FPS. Recomendado para TVs e aparelhos antigos; os limites variam por modelo.</p></div><button type="button" className="btn-secondary" aria-pressed={media.video_profile === 'compatibility'} onClick={() => setMedia(previous => ({ ...previous, ...COMPATIBILITY_PRESET, mode: 'video' }))}>{media.video_profile === 'compatibility' ? 'Preset em uso' : 'Usar este preset'}</button></div>
       <div className="settings-group"><h3>Configuração personalizada</h3><p className="settings-help">Escolha livremente cada característica do arquivo. Combinações de alta resolução e FPS podem gerar arquivos grandes e demorar mais para converter.</p></div>
       <div className="settings-grid">

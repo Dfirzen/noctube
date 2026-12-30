@@ -50,7 +50,9 @@ def handle_info(url: str, browser: str = "", cookie_file: str = "") -> None:
             "upload_date": info.upload_date,
             "qualities": info.qualities,
             "available_audio_formats": info.available_audio_formats,
-            "platform": info.platform
+            "platform": info.platform,
+            "audio_only": info.audio_only,
+            "estimated_size_mb": info.estimated_size_mb
         }
         send_json({"type": "info", "success": True, "data": info_dict})
     except ProviderError as pe:
