@@ -265,8 +265,9 @@ class DownloadTests(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 YouTubeProvider().download(options)
             selector = cls.call_args.args[0]['format']
-            self.assertTrue(selector.startswith('bestvideo[height<=1080]+bestaudio[acodec^=mp4a]'))
-            self.assertNotIn('[vcodec^=avc1]', selector)
+            # Compatibility prefers copyable H.264/AAC streams at <=1080p
+            # so the final step can be a stream copy, not a transcode.
+            self.assertTrue(selector.startswith('bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]'))
             self.assertNotIn('[fps<=30]', selector)
 
     def test_real_ffmpeg_converts_combined_source(self):
@@ -300,6 +301,58 @@ class DownloadTests(unittest.TestCase):
                     if video == 'h264':
                         self.assertIn('yuv420p', decoded.stderr)
                         self.assertIn('30 fps', decoded.stderr)
+
+    def _vaapi_args(self, stream, **overrides):
+        opts = DownloadOptions('url', '.', 'video', video_codec='h264',
+                               audio_codec_in_video='aac', **overrides)
+        with yt_dlp.YoutubeDL({'quiet': True}) as ydl, \
+                patch('backend.providers.youtube.select_hardware_encoder',
+                      return_value=('h264_vaapi', 'vaapi')):
+            return OutputVideoPP(ydl, opts)._conversion_args(stream)
+
+    def test_vaapi_8bit_source_skips_vpp_filter(self):
+        # Decoded NV12 surfaces go straight to the encoder: no VPP pass.
+        stream = {'video_codec': 'vp9', 'audio_codec': 'aac', 'pixel_format': 'yuv420p',
+                  'width': 3840, 'height': 2160, 'fps': 60.0}
+        args, strategy, hardware = self._vaapi_args(stream, video_fps='60')
+        self.assertEqual(strategy, 'vaapi')
+        self.assertTrue(hardware)
+        self.assertIn('h264_vaapi', args)
+        self.assertNotIn('-vf', args)
+        # Matching fps must not force CFR bookkeeping with -r.
+        self.assertNotIn('-r', args)
+        pairs = [args[i:i + 2] for i in range(len(args) - 1)]
+        self.assertIn(['-async_depth', '4'], pairs)
+        self.assertIn(['-bf', '0'], pairs)
+        self.assertIn(['-qp', '20'], pairs)
+
+    def test_vaapi_hdr_10bit_uses_fast_format_conversion(self):
+        # HDR 10-bit -> H.264 8-bit needs one VPP format pass, in fast
+        # mode (the default HQ scaler was pure overhead at same size).
+        stream = {'video_codec': 'av1', 'audio_codec': 'aac',
+                  'pixel_format': 'yuv420p10le', 'hdr': True,
+                  'width': 3840, 'height': 2160, 'fps': 60.0}
+        args, strategy, _ = self._vaapi_args(stream, video_fps='60')
+        self.assertEqual(strategy, 'vaapi')
+        self.assertIn('scale_vaapi=format=nv12:mode=fast', args)
+
+    def test_vaapi_command_pins_hwaccel_device_and_surface_pool(self):
+        with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+            pp = OutputVideoPP(ydl, DownloadOptions('url', '.', 'video'))
+            cmd = pp._ffmpeg_command('in.mkv', 'out.mp4',
+                                     ['-c:v', 'h264_vaapi', '-qp', '20'])
+            pairs = [cmd[i:i + 2] for i in range(len(cmd) - 1)]
+            self.assertIn(['-hwaccel', 'vaapi'], pairs)
+            self.assertIn(['-hwaccel_device', '/dev/dri/renderD128'], pairs)
+            self.assertIn(['-hwaccel_output_format', 'vaapi'], pairs)
+            self.assertIn(['-extra_hw_frames', '16'], pairs)
+            # Device args come before -i; faststart only for MP4.
+            self.assertLess(cmd.index('-hwaccel'), cmd.index('-i'))
+            self.assertIn('+faststart', cmd)
+            mkv_cmd = pp._ffmpeg_command('in.mkv', 'out.mkv', ['-c:v', 'copy'])
+            self.assertNotIn('-hwaccel', mkv_cmd)
+            self.assertNotIn('+faststart', mkv_cmd)
+
 
 if __name__ == '__main__':
     unittest.main()

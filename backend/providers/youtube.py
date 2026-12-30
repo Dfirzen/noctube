@@ -188,18 +188,34 @@ class OutputVideoPP(FFmpegPostProcessor):
             'fallback': self._active_fallback,
         })
 
-    def run_ffmpeg(self, path, out_path, opts, **kwargs):
-        """Run FFmpeg with machine-readable progress for the conversion phase."""
-        self.check_version()
+    def _ffmpeg_command(self, path, out_path, opts):
         # Decode on the GPU too: with CPU decode of 4K VP9/AV1 the
         # encoder starves (~1.4x observed); hwaccel keeps frames in
         # VAAPI surfaces end to end. CPU fallback covers failures.
-        device_args = (['-vaapi_device', VAAPI_DEVICE, '-hwaccel', 'vaapi',
-                        '-hwaccel_output_format', 'vaapi']
+        # -hwaccel_device pins decoding to the same render node used by
+        # the filter/encoder (without it FFmpeg may pick another device
+        # or silently fall back), and extra_hw_frames keeps enough
+        # decode surfaces in flight so decode/VPP/encode can overlap
+        # instead of stalling on a tiny surface pool at 4K60.
+        device_args = (['-vaapi_device', VAAPI_DEVICE,
+                        '-hwaccel', 'vaapi',
+                        '-hwaccel_device', VAAPI_DEVICE,
+                        '-hwaccel_output_format', 'vaapi',
+                        '-extra_hw_frames', '16']
                        if any('vaapi' in str(opt) for opt in opts) else [])
-        cmd = [self.executable, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
-               '-progress', 'pipe:1', *device_args, '-i', path, *opts,
-               '-movflags', '+faststart', out_path]
+        # faststart only makes sense for MP4/MOV and costs a second pass
+        # over the whole file; skip it for MKV/WebM.
+        container_args = (['-movflags', '+faststart']
+                          if str(out_path).lower().endswith(('.mp4', '.mov', '.m4v'))
+                          else [])
+        return [self.executable, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
+                '-progress', 'pipe:1', *device_args, '-i', path, *opts,
+                *container_args, out_path]
+
+    def run_ffmpeg(self, path, out_path, opts, **kwargs):
+        """Run FFmpeg with machine-readable progress for the conversion phase."""
+        self.check_version()
+        cmd = self._ffmpeg_command(path, out_path, opts)
         self.write_debug(f'[Noctube] ffmpeg progress command: {cmd!r}')
         process = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
@@ -254,6 +270,11 @@ class OutputVideoPP(FFmpegPostProcessor):
         fps = re.search(r'([\d.]+)\s*fps\b', video_line)
         duration = re.search(r'Duration:\s*(\d+):(\d+):([\d.]+)', result.stderr)
         return {
+            # HDR (PQ/HLG transfer) matters for expectations: converting
+            # HDR 10-bit to H.264 8-bit needs a VPP format pass and the
+            # result is not tone-mapped (colors can look washed out);
+            # keeping HEVC/MKV preserves HDR, often by stream copy.
+            'hdr': bool(re.search(r'smpte2084|arib-std-b67', video_line)),
             'video_codec': video_codec.group(1).lower() if video_codec else None,
             'audio_codec': audio_codec.group(1).lower() if audio_codec else None,
             'pixel_format': pixel_format.group(1).lower() if pixel_format else None,
@@ -321,7 +342,15 @@ class OutputVideoPP(FFmpegPostProcessor):
         if strategy == 'nvenc':
             return ['-c:v', encoder, '-preset', 'p5', '-cq', quality, '-b:v', '0', '-pix_fmt', 'yuv420p']
         if strategy == 'vaapi':
-            return ['-c:v', encoder, '-qp', quality]
+            # QP 18 at 4K60 produces a huge bitrate and keeps the VCN
+            # entropy stage saturated (~1.9x observed on an RX 7800 XT);
+            # 20/24 is still visually transparent for downloaded video
+            # and encodes noticeably faster. async_depth lets more
+            # frames stay in flight; B-frames off avoids the extra
+            # reference/reorder work Mesa does poorly at 4K.
+            vaapi_quality = '20' if codec == 'h264' else '24'
+            return ['-c:v', encoder, '-qp', vaapi_quality,
+                    '-async_depth', '4', '-bf', '0']
         if strategy == 'amf':
             return ['-c:v', encoder, '-quality', 'quality', '-rc', 'cqp', '-qp_i', quality, '-qp_p', quality,
                     '-pix_fmt', 'yuv420p']
@@ -348,15 +377,31 @@ class OutputVideoPP(FFmpegPostProcessor):
             # Filters and frame-rate changes require decoded frames and therefore only
             # belong on actual transcodes, never on a stream-copy path.
             if strategy == 'vaapi':
-                filters = ['scale_vaapi=format=nv12']
+                # A VPP pass at 4K is real work: skip it when the decoded
+                # surface already matches the encoder (8-bit NV12 for
+                # H.264, P010 kept for HEVC Main10/HDR). When a format
+                # conversion is unavoidable (e.g. HDR 10-bit -> H.264),
+                # mode=fast avoids the default HQ scaler, which was
+                # pure overhead for a same-size format change.
+                pixel_format = stream.get('pixel_format') or ''
+                ten_bit = '10' in pixel_format or pixel_format.startswith('p0')
+                odd_dimensions = bool(stream.get('width') and stream.get('height')
+                                      and (stream['width'] % 2 or stream['height'] % 2))
+                if codec == 'h265' and ten_bit and not odd_dimensions:
+                    pass  # P010 surfaces go straight to hevc_vaapi (HDR preserved)
+                elif ten_bit or odd_dimensions or pixel_format not in {'yuv420p', 'nv12', 'yuvj420p'}:
+                    target_format = 'p010' if codec == 'h265' and ten_bit else 'nv12'
+                    args += ['-vf', f'scale_vaapi=format={target_format}:mode=fast']
             else:
-                filters = ['pad=ceil(iw/2)*2:ceil(ih/2)*2']
-            args += ['-vf', ','.join(filters)]
+                args += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
+            # Only force an output frame rate when it actually changes:
+            # '-r 60' on a 60 fps source still makes FFmpeg run CFR
+            # duplicate/drop bookkeeping on every frame.
             requested_fps = self._requested_fps()
             if self.options.video_profile == 'compatibility':
                 if stream.get('fps') is not None and stream['fps'] > 30.01:
                     args += ['-r', '30']
-            elif requested_fps:
+            elif requested_fps and not self._fps_matches(stream.get('fps'), requested_fps):
                 args += ['-r', str(requested_fps)]
         if codec == 'h265' and self.options.video_format == 'mp4':
             args += ['-tag:v', 'hvc1']
@@ -530,9 +575,15 @@ class YouTubeProvider(BaseProvider):
                 opts['format'] = f'bestvideo{height}[ext=webm]+bestaudio[acodec=opus]/best{height}[ext=webm]/bestvideo+bestaudio/best'
             else:
                 exact_resolution = options.video_profile == 'custom' and options.quality_height is not None
+                # The compatibility preset caps at 1080p, where H.264/AAC
+                # streams usually exist: preferring them lets the final
+                # step be a stream copy instead of a full transcode.
+                # "Best resolution" deliberately does not do this, since
+                # preferring avc1 there would silently cap quality.
+                prefer_copyable = exact_resolution or options.video_profile == 'compatibility'
                 video_filter = ({'h264': '[vcodec^=avc1]', 'h265': '[vcodec^=hev1]',
                                  'av1': '[vcodec^=av01]', 'vp9': '[vcodec^=vp9]'}.get(options.video_codec, '')
-                                if exact_resolution else '')
+                                if prefer_copyable else '')
                 audio_filter = {'aac': '[acodec^=mp4a]', 'opus': '[acodec=opus]'}.get(
                     options.audio_codec_in_video, '')
                 if not exact_resolution or options.video_fps == 'original':
