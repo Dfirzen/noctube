@@ -10,7 +10,7 @@ import DownloadProgress from './components/DownloadProgress';
 import CompleteCard from './components/CompleteCard';
 import ErrorBanner from './components/ErrorBanner';
 import SettingsDialog from './components/SettingsDialog';
-import { Settings, SlidersHorizontal, Film, Music } from 'lucide-react';
+import { Settings, SlidersHorizontal, Film, Music, RefreshCw } from 'lucide-react';
 import { STORAGE_KEY, readPreferences, authPayload, qualityNotice, mediaSummary, mediaError } from './preferences';
 import { siteFromUrl, extractUrl, dePhrase } from './siteInfo';
 
@@ -159,7 +159,7 @@ export default function App() {
     <Starfield />
     <Header version={appVersion} capabilities={capabilities} conversion={conversion} isConverting={appState === 'downloading'} />
     <main className="main-content">
-    <div className="app-toolbar"><span className="settings-help">{preferences.auth.mode === 'none' ? 'Pronto para baixar · sem cookies' : 'Autenticação personalizada ativa'}</span><div className="toolbar-actions"><button className="btn-ghost" onClick={checkUpdateManually} disabled={checkingUpdate}>{checkingUpdate ? 'Verificando atualizações…' : `Noctube v${appVersion || '…'} · Verificar atualizações`}</button><button className="btn-secondary" onClick={() => openDialog('app')} disabled={busy}><Settings size={16} />Configurações</button></div></div>
+    <div className="app-toolbar"><span className="settings-help">{preferences.auth.mode === 'none' ? 'Pronto para baixar · sem cookies' : 'Autenticação personalizada ativa'}</span><div className="toolbar-actions"><button className="btn-update" onClick={checkUpdateManually} disabled={checkingUpdate}><RefreshCw size={15} className={checkingUpdate ? 'spinning' : undefined} />{checkingUpdate ? 'Verificando atualizações…' : `Noctube v${appVersion || '…'} · Verificar atualizações`}</button><button className="btn-secondary" onClick={() => openDialog('app')} disabled={busy}><Settings size={16} />Configurações</button></div></div>
     {updateInfo && <section className="glass-panel update-banner">
       <div className="update-banner-text">
         <strong>Nova versão do Noctube disponível 🌙</strong>

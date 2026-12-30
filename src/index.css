@@ -150,6 +150,20 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   font-size: 12.5px; padding: 8px 6px; white-space: nowrap;
 }
 .btn-ghost:hover:not(:disabled) { color: var(--primary-light); }
+/* "Verificar atualizações": botão pill de verdade, discreto mas
+   inconfundível (feedback do Diego, 30/12/2026). */
+.btn-update {
+  background: rgba(42,27,71,.85); color: var(--text);
+  border: 1.5px solid var(--gold); border-radius: 999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 600;
+  white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  transition: background .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.btn-update:hover:not(:disabled) {
+  background: rgba(74,46,122,.95);
+  box-shadow: 0 6px 18px rgba(245,196,81,.25);
+}
+.btn-update:active:not(:disabled) { transform: translateY(1px); }
 .update-banner { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; }
 .update-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 240px; flex: 1; }
 .update-banner-text strong { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px; }

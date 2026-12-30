@@ -1,6 +1,6 @@
 {
   "name": "noctube",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Noctube — baixe vídeos e áudios de mais de 1.700 sites, sob a luz da lua (Windows e Linux)",
   "main": "electron/main.cjs",
   "type": "module",
