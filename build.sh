@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Noctube — build no Linux.
-# Fase 1: compila a interface e gera AppImage/tar.gz experimentais.
-# O backend empacotado autônomo (PyInstaller) entra na Fase 2;
-# até lá, o AppImage ainda depende de python3/ffmpeg do sistema.
+# Compila a interface, vendoriza as dependências Python em
+# backend/vendor/ (scripts/prepare-linux-backend.cjs) e gera
+# AppImage/tar.gz com o backend fora do app.asar, em
+# resources/backend/. Em runtime o pacote usa o python3 e o ffmpeg
+# do sistema (o ffmpeg da distro é o que tem VAAPI); o runtime
+# JavaScript vem do próprio Electron. O backend autônomo
+# (PyInstaller), sem depender do python3 do sistema, é a Fase 2.
 set -euo pipefail
 cd "$(dirname "$0")"
 
