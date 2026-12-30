@@ -17,7 +17,7 @@ class ProviderRegistry:
             if provider.can_handle(url):
                 return provider
         raise ProviderError(
-            "URL não suportada no momento. Por favor, insira um link válido do YouTube (ex: https://www.youtube.com/watch?v=... ou https://youtu.be/...)",
+            "Cole um link válido começando com http:// ou https://.",
             code="UNSUPPORTED_URL"
         )
 

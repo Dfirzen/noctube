@@ -75,7 +75,9 @@ class VideoInfo:
     upload_date: Optional[str] = None
     qualities: List[Dict[str, Any]] = field(default_factory=list)
     available_audio_formats: List[str] = field(default_factory=lambda: ["mp3", "flac", "wav", "aac", "m4a", "opus"])
-    platform: str = "youtube"
+    platform: str = "web"
+    audio_only: bool = False
+    estimated_size_mb: Optional[float] = None
 
 @dataclass
 class DownloadOptions:

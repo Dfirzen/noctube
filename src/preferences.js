@@ -20,12 +20,17 @@ export function readPreferences() {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     const auth = value?.auth || {};
-    return { media: normalizeMedia(value?.media), auth: {
+    const legacy = normalizeMedia(value?.media);
+    return { media: legacy,
+      // Configurações salvas separadas, como no Android: cada botão usa a sua.
+      videoMedia: { ...normalizeMedia(value?.videoMedia || legacy), mode: 'video' },
+      audioMedia: { ...normalizeMedia(value?.audioMedia || legacy), mode: 'audio' },
+      auth: {
       mode: ['none', 'file', 'browser'].includes(auth.mode) ? auth.mode : 'none',
       browser: ['chrome', 'edge', 'firefox', 'brave', 'opera', 'vivaldi', 'chromium', 'safari'].includes(auth.browser) ? auth.browser : 'chrome',
       cookie_file: typeof auth.cookie_file === 'string' ? auth.cookie_file : '',
     }, directory: typeof value?.directory === 'string' ? value.directory : localStorage.getItem('ytdownloader_dir') || '' };
-  } catch { return { media: { ...DEFAULT_MEDIA }, auth: { ...DEFAULT_AUTH }, directory: '' }; }
+  } catch { return { media: { ...DEFAULT_MEDIA }, videoMedia: { ...DEFAULT_MEDIA, mode: 'video' }, audioMedia: { ...DEFAULT_MEDIA, mode: 'audio' }, auth: { ...DEFAULT_AUTH }, directory: '' }; }
 }
 export function authPayload(auth) { return { browser: auth.mode === 'browser' ? auth.browser : null, cookie_file: auth.mode === 'file' ? auth.cookie_file : null }; }
 export function qualityNotice(media, qualities) {

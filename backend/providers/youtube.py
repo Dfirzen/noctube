@@ -400,8 +400,10 @@ class OutputVideoPP(FFmpegPostProcessor):
 
 
 class YouTubeProvider(BaseProvider):
+    # Motor genérico do yt-dlp: qualquer link http(s) é tentado, sem lista
+    # de sites permitidos/bloqueados (limites técnicos como DRM continuam).
     def can_handle(self, url):
-        return isinstance(url, str) and bool(YOUTUBE_REGEX.search(url.strip()))
+        return isinstance(url, str) and url.strip().lower().startswith(('http://', 'https://'))
 
     def _get_base_ydl_opts(self, browser=None, cookie_file=None):
         opts = {'quiet': True, 'no_color': True, 'noprogress': True, 'noplaylist': True,
@@ -438,9 +440,9 @@ class YouTubeProvider(BaseProvider):
         if 'requested format is not available' in message:
             raise ProviderError('O formato ou a resolução não está disponível. Analise novamente e ajuste as configurações de mídia.', code='FORMAT_UNAVAILABLE') from error
         if 'only images' in message or '403' in message:
-            raise ProviderError('O YouTube não disponibilizou os fluxos de mídia. Tente novamente ou atualize o aplicativo. Isso não indica, por si só, necessidade de cookies.', code='EXTRACTION_FAILED') from error
+            raise ProviderError('O site não disponibilizou os fluxos de mídia. Tente novamente ou atualize o aplicativo. Isso não indica, por si só, necessidade de cookies.', code='EXTRACTION_FAILED') from error
         if any(term in message for term in ('timeout', 'connection', 'unable to download webpage')):
-            raise NetworkError('Falha ao conectar ao YouTube. Verifique a conexão e tente novamente.') from error
+            raise NetworkError('Falha ao conectar ao site. Verifique a conexão e tente novamente.') from error
         clean = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', str(error)).removeprefix('ERROR: ')
         raise ProviderError(f'Não foi possível processar a mídia: {clean}') from error
 
@@ -452,7 +454,7 @@ class YouTubeProvider(BaseProvider):
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url.strip(), download=False)
             if not info or info.get('_type') == 'playlist':
-                raise VideoUnavailableError('Informe o link de um vídeo individual.')
+                raise VideoUnavailableError('Informe o link de um vídeo ou áudio individual.')
             if info.get('is_live'):
                 raise LiveStreamError()
             qualities = {}
@@ -469,12 +471,20 @@ class YouTubeProvider(BaseProvider):
             duration = int(info.get('duration') or 0)
             hours, remainder = divmod(duration, 3600)
             minutes, seconds = divmod(remainder, 60)
-            return VideoInfo(id=info.get('id', ''), url=info.get('webpage_url', url), title=info.get('title', 'Vídeo sem título'),
-                             thumbnail=info.get('thumbnail', ''), duration_seconds=duration,
+            thumbnail = info.get('thumbnail') or ''
+            if not thumbnail and info.get('thumbnails'):
+                thumbnail = max(info['thumbnails'], key=lambda t: (t.get('width') or 0)).get('url', '')
+            sizes = [f.get('filesize') or f.get('filesize_approx') for f in info.get('formats', [])]
+            sizes = [x for x in sizes if x]
+            return VideoInfo(id=info.get('id', ''), url=info.get('webpage_url', url), title=info.get('title', 'Sem título'),
+                             thumbnail=thumbnail, duration_seconds=duration,
                              duration_formatted=f'{hours}:{minutes:02d}:{seconds:02d}' if hours else f'{minutes:02d}:{seconds:02d}',
-                             author=info.get('uploader') or info.get('channel') or 'Canal desconhecido',
-                             channel_url=info.get('channel_url'), view_count=info.get('view_count'), upload_date=info.get('upload_date'),
-                             qualities=sorted(qualities.values(), key=lambda q: q['height'], reverse=True))
+                             author=info.get('uploader') or info.get('channel') or info.get('creator') or info.get('artist') or '',
+                             channel_url=info.get('channel_url') or info.get('uploader_url'), view_count=info.get('view_count'), upload_date=info.get('upload_date'),
+                             qualities=sorted(qualities.values(), key=lambda q: q['height'], reverse=True),
+                             platform=(info.get('extractor_key') or 'web').lower(),
+                             audio_only=not qualities,
+                             estimated_size_mb=(max(sizes) / 1048576) if sizes else None)
         except Exception as error:
             self._handle_yt_dlp_error(error, browser, cookie_file)
 
@@ -510,7 +520,7 @@ class YouTubeProvider(BaseProvider):
             height = '[height<=1080]' if options.video_profile == 'compatibility' else (f'[height={options.quality_height}]' if options.quality_height else '')
             # MKV intermediate supports mixed source codecs before final conversion.
             if options.video_format == 'webm' and options.video_codec == 'auto':
-                opts['format'] = f'bestvideo{height}[ext=webm]+bestaudio[acodec=opus]/best{height}[ext=webm]'
+                opts['format'] = f'bestvideo{height}[ext=webm]+bestaudio[acodec=opus]/best{height}[ext=webm]/bestvideo+bestaudio/best'
             else:
                 exact_resolution = options.video_profile == 'custom' and options.quality_height is not None
                 video_filter = ({'h264': '[vcodec^=avc1]', 'h265': '[vcodec^=hev1]',
@@ -535,6 +545,8 @@ class YouTubeProvider(BaseProvider):
                     f'{fallback_video}+{preferred_audio}',
                     f'{fallback_video}+bestaudio',
                     f'best{height}',
+                    'bestvideo+bestaudio',
+                    'best',
                 ]))
             opts['merge_output_format'] = 'mkv'
             opts['postprocessors'] = [{'key': 'FFmpegMetadata', 'add_metadata': True}]
