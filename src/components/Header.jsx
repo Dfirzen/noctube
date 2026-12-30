@@ -11,7 +11,7 @@ export function MoonMark({ size = 54 }) {
         </linearGradient>
       </defs>
       <circle cx="32" cy="32" r="29" fill="rgba(245,196,81,0.14)" />
-      <path d="M42 8a24 24 0 1 0 14 34A27 27 0 0 1 42 8z" fill="url(#moonGold)" />
+      <path d="M46.5 6.5A25.5 25.5 0 1 0 57.5 45A29 29 0 0 1 46.5 6.5z" fill="url(#moonGold)" />
       <path d="M48 14l1.6 4.4L54 20l-4.4 1.6L48 26l-1.6-4.4L42 20l4.4-1.6z" fill="#FFF6D8" />
       <circle cx="55" cy="34" r="1.8" fill="#FFF6D8" />
     </svg>
