@@ -3,6 +3,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const { resolveBackendCommand } = require('./backendCommand.cjs');
+const updateChecker = require('./updateChecker.cjs');
 
 let mainWindow = null;
 let activeDownloadProcess = null;
@@ -233,6 +234,101 @@ handle('app:get-default-download-dir', () => {
 handle('app:get-version', () => app.getVersion());
 
 handle('backend:get-capabilities', () => runBackendJsonCommand('capabilities'));
+
+// ------------------------------------------------- atualização do app
+// Estado em userData/noctube-update.json: última consulta, versão
+// pendente e adiamento ("Depois"). Enquanto o repositório estiver
+// privado, a consulta falha em silêncio; quando ficar público e houver
+// Release, o banner passa a aparecer sozinho.
+function updateStatePath() {
+  return path.join(app.getPath('userData'), 'noctube-update.json');
+}
+
+function readUpdateState() {
+  try {
+    return JSON.parse(fs.readFileSync(updateStatePath(), 'utf-8'));
+  } catch {
+    return {};
+  }
+}
+
+function writeUpdateState(state) {
+  try {
+    fs.mkdirSync(path.dirname(updateStatePath()), { recursive: true });
+    fs.writeFileSync(updateStatePath(), JSON.stringify(state), 'utf-8');
+  } catch {}
+}
+
+async function refreshPendingUpdate(state) {
+  // Marca a tentativa mesmo se falhar: sem internet (ou repo privado)
+  // não vira tentativa a cada abertura do app.
+  state.lastCheckMs = Date.now();
+  const info = await updateChecker.fetchLatest(process.platform);
+  if (info) state.pending = info;
+  writeUpdateState(state);
+  return info;
+}
+
+// Consulta automática ao abrir (1x/dia): devolve a atualização a mostrar
+// no banner, ou null em qualquer outro caso, sem fazer barulho.
+handle('update:check-auto', async () => {
+  const state = readUpdateState();
+  if (updateChecker.shouldCheck(state.lastCheckMs)) {
+    await refreshPendingUpdate(state);
+  }
+  return updateChecker.decideBanner({
+    pending: state.pending,
+    installed: app.getVersion(),
+    dismissedTag: state.dismissedTag,
+    dismissedUntilMs: state.dismissedUntilMs,
+  });
+});
+
+// Botão "Verificar atualizações": consulta na hora, com retorno amigável.
+handle('update:check-now', async () => {
+  const state = readUpdateState();
+  const info = await refreshPendingUpdate(state);
+  if (!info) return { status: 'failed' };
+  if (updateChecker.isNewer(info.version, app.getVersion())) {
+    return { status: 'available', info };
+  }
+  return { status: 'up-to-date' };
+});
+
+handle('update:dismiss', async (event, tag) => {
+  const state = readUpdateState();
+  state.dismissedTag = typeof tag === 'string' ? tag : state.pending?.tag;
+  state.dismissedUntilMs = Date.now() + updateChecker.DISMISS_MS;
+  writeUpdateState(state);
+  return true;
+});
+
+// Baixa o asset da plataforma para Downloads e abre para a pessoa
+// concluir (instalador no Windows; AppImage executável no Linux).
+handle('update:download', async () => {
+  const state = readUpdateState();
+  const info = state.pending;
+  if (!info || !updateChecker.isTrustedAssetUrl(info.assetUrl)) {
+    return { success: false, error: 'Nenhuma atualização pendente.' };
+  }
+  try {
+    const file = await updateChecker.downloadAsset(
+      info, app.getPath('downloads'), percent => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('update:progress', percent);
+        }
+      });
+    if (process.platform === 'linux') {
+      try { fs.chmodSync(file, 0o755); } catch {}
+    }
+    const openError = await shell.openPath(file);
+    if (openError) shell.showItemInFolder(file);
+    return { success: true, file };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 
 // 3. Open Folder in File Explorer
 handle('shell:open-folder', async (event, folderPath) => {

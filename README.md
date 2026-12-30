@@ -200,7 +200,24 @@ YTdownloader/
   - **Abrir Arquivo**: Executa o arquivo no reprodutor de mídia padrão do Windows.
   - **Abrir Pasta**: Revela o arquivo diretamente dentro do Windows Explorer.
 
-### 7. Automação de Scripts de Dev e Compilação de Produção
+### 7. Atualização do próprio app (GitHub Releases)
+- **Consulta silenciosa 1x/dia** ao abrir à última Release de
+  `Dfirzen/noctube`; havendo versão maior, banner discreto
+  "Nova versão do Noctube disponível 🌙" com **Atualizar** /
+  **Depois** (adiar esconde aquela versão por 3 dias).
+- **Botão "Verificar atualizações"** ao lado de Configurações, com a
+  versão atual visível ("Noctube vX.Y.Z · Verificar atualizações"),
+  força a consulta na hora com retorno amigável nos três casos
+  (nova versão, já atualizado, não deu para verificar).
+- "Atualizar" baixa o asset da plataforma (AppImage no Linux,
+  instalador no Windows) para Downloads, confere o tamanho com o da
+  API e abre para a pessoa concluir. Sem token embutido; só aceita
+  URL de `github.com/Dfirzen/noctube/releases/download/…`.
+- Enquanto o repositório estiver privado, a consulta falha em
+  silêncio (a verificação manual avisa com calma); quando ele ficar
+  público e houver Release publicada, o ciclo passa a funcionar.
+
+### 8. Automação de Scripts de Dev e Compilação de Produção
 - `dev.bat`: Cria o `.venv` caso não exista, instala os pacotes do `requirements.txt` e `package.json` e inicializa tanto o servidor do Vite quanto o Electron concorrentemente.
 - `build.bat`: solicita o incremento semântico (patch, minor ou major), atualiza o changelog, monta o runtime oficial do Python com FFmpeg e Node e permite gerar o instalador NSIS recomendado ou uma versão portátil na pasta `dist-electron/`. Também pode criar o commit e a tag da release quando o repositório Git está limpo.
 

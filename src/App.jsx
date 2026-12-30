@@ -36,6 +36,10 @@ export default function App() {
   const [capabilities, setCapabilities] = useState(null);
   const [conversion, setConversion] = useState(null);
   const [activeMode, setActiveMode] = useState('video');
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateNotice, setUpdateNotice] = useState('');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(null);
   const cancelling = useRef(false);
   const busy = appState === 'analyzing' || appState === 'downloading';
   const site = siteFromUrl(videoInfo?.url || url);
@@ -48,7 +52,10 @@ export default function App() {
       if (result?.success) setCapabilities(result.data);
       else setCapabilities({ strategy: 'cpu', label: 'CPU', hardware_accelerated: false });
     }).catch(() => setCapabilities({ strategy: 'cpu', label: 'CPU', hardware_accelerated: false }));
-    return window.api?.onProgress(data => {
+    // Consulta silenciosa de atualização (1x/dia no processo principal).
+    window.api?.checkForUpdate?.().then(info => { if (info) setUpdateInfo(info); }).catch(() => {});
+    const offUpdateProgress = window.api?.onUpdateProgress?.(percent => setUpdateProgress(percent));
+    const offProgress = window.api?.onProgress(data => {
       if (cancelling.current) return;
       setProgress(data);
       if (data?.conversion_strategy) setConversion({
@@ -57,6 +64,7 @@ export default function App() {
         fallback: !!data.fallback,
       });
     });
+    return () => { offProgress?.(); offUpdateProgress?.(); };
   }, []);
   function persist(next) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); setPreferences(next); return true; }
@@ -111,6 +119,38 @@ export default function App() {
     try { await window.api.cancelDownload(); }
     catch { cancelling.current = false; setIsCancelling(false); setErrorMsg('Não foi possível cancelar. Aguarde o processo terminar.'); }
   }
+
+  async function checkUpdateManually() {
+    if (checkingUpdate || updateProgress !== null) return;
+    setCheckingUpdate(true); setUpdateNotice('');
+    try {
+      const result = await window.api.checkForUpdateNow();
+      if (result?.status === 'available') setUpdateInfo(result.info);
+      else if (result?.status === 'up-to-date') setUpdateNotice('Você já está na versão mais recente 🌙');
+      else setUpdateNotice('Não consegui verificar agora — pode ser a internet, ou ainda não há uma versão publicada para baixar. Tenta de novo daqui a pouco.');
+    } catch {
+      setUpdateNotice('Não consegui verificar agora, tenta de novo daqui a pouco.');
+    } finally { setCheckingUpdate(false); }
+  }
+  async function downloadUpdate() {
+    if (!updateInfo || updateProgress !== null) return;
+    setUpdateProgress(-1); setUpdateNotice('');
+    try {
+      const result = await window.api.downloadUpdate();
+      if (result?.success) {
+        setUpdateNotice('Download pronto! É só concluir a instalação 🌙');
+        setUpdateInfo(null);
+      } else {
+        setUpdateNotice('Não consegui baixar a atualização agora. Confira a internet e toque em Atualizar de novo.');
+      }
+    } catch {
+      setUpdateNotice('Não consegui baixar a atualização agora. Confira a internet e toque em Atualizar de novo.');
+    } finally { setUpdateProgress(null); }
+  }
+  function dismissUpdate() {
+    window.api?.dismissUpdate?.(updateInfo?.tag).catch(() => {});
+    setUpdateInfo(null);
+  }
   const stage = appState === 'analyzing'
     ? `Analisando o link ${dePhrase(site)}…`
     : progress?.phase === 'conversion' ? 'Convertendo com carinho…'
@@ -119,7 +159,19 @@ export default function App() {
     <Starfield />
     <Header version={appVersion} capabilities={capabilities} conversion={conversion} isConverting={appState === 'downloading'} />
     <main className="main-content">
-    <div className="app-toolbar"><span className="settings-help">{preferences.auth.mode === 'none' ? 'Pronto para baixar · sem cookies' : 'Autenticação personalizada ativa'}</span><button className="btn-secondary" onClick={() => openDialog('app')} disabled={busy}><Settings size={16} />Configurações</button></div>
+    <div className="app-toolbar"><span className="settings-help">{preferences.auth.mode === 'none' ? 'Pronto para baixar · sem cookies' : 'Autenticação personalizada ativa'}</span><div className="toolbar-actions"><button className="btn-ghost" onClick={checkUpdateManually} disabled={checkingUpdate}>{checkingUpdate ? 'Verificando atualizações…' : `Noctube v${appVersion || '…'} · Verificar atualizações`}</button><button className="btn-secondary" onClick={() => openDialog('app')} disabled={busy}><Settings size={16} />Configurações</button></div></div>
+    {updateInfo && <section className="glass-panel update-banner">
+      <div className="update-banner-text">
+        <strong>Nova versão do Noctube disponível 🌙</strong>
+        <span>Versão {updateInfo.version} (você está na {appVersion}){updateInfo.assetSize > 0 ? ` · cerca de ${Math.round(updateInfo.assetSize / 1048576)} MB` : ''}{updateProgress !== null ? (updateProgress >= 0 ? ` · baixando… ${updateProgress}%` : ' · baixando…') : ''}</span>
+        {updateProgress !== null && <div className="progress-bar-track"><div className={`progress-bar-fill ${updateProgress < 0 ? 'indeterminate' : ''}`} style={updateProgress >= 0 ? { width: `${updateProgress}%` } : undefined} /></div>}
+      </div>
+      <div className="update-banner-actions">
+        <button className="btn-primary" onClick={downloadUpdate} disabled={updateProgress !== null}>Atualizar</button>
+        <button className="btn-secondary" onClick={dismissUpdate} disabled={updateProgress !== null}>Depois</button>
+      </div>
+    </section>}
+    {updateNotice && <p className="update-notice" role="status">{updateNotice}</p>}
     <ErrorBanner error={errorMsg} onDismiss={() => setErrorMsg('')} />
     <UrlInput url={url} setUrl={setUrl} onAnalyze={handleAnalyze} isAnalyzing={appState === 'analyzing'} disabled={appState === 'downloading'} />
     {(appState === 'ready' || appState === 'downloading') && videoInfo && <VideoCard videoInfo={videoInfo} site={site} />}

@@ -144,3 +144,15 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .spinning, .progress-bar-fill.indeterminate { animation: none; }
 }
+.toolbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.btn-ghost {
+  background: none; border: none; color: var(--text-secondary);
+  font-size: 12.5px; padding: 8px 6px; white-space: nowrap;
+}
+.btn-ghost:hover:not(:disabled) { color: var(--primary-light); }
+.update-banner { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; }
+.update-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 240px; flex: 1; }
+.update-banner-text strong { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px; }
+.update-banner-text span { color: var(--text-secondary); font-size: 13px; }
+.update-banner-actions { display: flex; gap: 10px; }
+.update-notice { color: var(--text-secondary); font-size: 13px; text-align: center; }
